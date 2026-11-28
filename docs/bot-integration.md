@@ -65,6 +65,10 @@ X-Bot-Token: <token>
 | `externalId` / `id` | 否 | Bot 侧唯一 ID，用于幂等去重（最多 120 字） |
 | `botName` | 否 | 来源 Bot 名称，缺省 `MausBot` |
 
+### 名称前缀（v29 起）
+
+Bot 导入的地点会自动套用管理员在后台「名称前缀」区块配置的前缀（1–3 个，每个最多 8 字），显示名格式为「前缀 // Google 店名 // 细分类别」。前缀由后台统一维护，Bot 无需改动请求字段；`placeName` 仍保持纯店名，`externalId` 去重逻辑不变。未配置前缀时使用 `reasonTag` 作短标签。
+
 ### 成功响应 `201`
 
 ```json
@@ -175,5 +179,5 @@ Skill 说明见 `skills/xhs-to-collection/SKILL.md`。
 | `400 请提供有效的 Google 地图链接` | `mapsUrl` 必须是 Google Maps 域名，白名单外的链接会被拒绝 |
 | `400 请提供文案标题或描述` | 至少提供 `title` 或 `description` |
 | `409 已经收藏` | 幂等生效，无需处理；需要修改请用管理后台编辑该地点 |
-| 导入成功但搜不到 | 用地点名而非分类词搜索；检查前端是否为 v28（页脚标识），必要时强制刷新清除 Service Worker 缓存 |
+| 导入成功但搜不到 | 用地点名或已配置的前缀搜索；检查前端是否为 v29（页脚标识），必要时强制刷新清除 Service Worker 缓存 |
 | 想停用 Bot | 后台点击「停用 Bot」，或清除 `IMPORT_TOKEN` 后重启容器 |

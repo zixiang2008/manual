@@ -31,3 +31,51 @@ test('admin can view reusable codes and grant another administrator', async () =
 test('a second administrator can view bot settings', async () => { const login = await post('/api/login', { user: '小明', pin: '5678' }); assert.equal(login.status, 200); const cookie = login.headers.get('set-cookie'); const response = await fetch(base + '/api/admin/bot/settings', { headers: { cookie } }); assert.equal(response.status, 200); assert.equal((await response.json()).token, 'bot-test-token-123'); });
 test('admin can restrict and disable a user', async () => { let response = await fetch(base + '/api/admin/users/' + encodeURIComponent('小明') + '/status', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ status: 'restricted' }) }); assert.equal(response.status, 200); const places = await fetch(base + '/api/places', { headers: { cookie: friendCookie } }); assert.equal(places.status, 200); const body = await places.json(); assert.ok(body.items.length > 100); assert.ok(body.items.every(item => item.maps.length === 0)); response = await fetch(base + '/api/admin/users/' + encodeURIComponent('小明') + '/status', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ status: 'disabled' }) }); assert.equal(response.status, 200); assert.equal((await fetch(base + '/api/places', { headers: { cookie: friendCookie } })).status, 401); });
 test('admin overview includes users and audit events', async () => { const response = await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } }); assert.equal(response.status, 200); const body = await response.json(); assert.ok(body.users.some(user => user.id === '小明')); assert.ok(body.audit.some(row => row.event === 'register_success')); });
+
+test('admins configure 1-3 name prefixes while members are blocked', async () => {
+  const response = await post('/api/admin/name-prefixes', { prefixes: ['杰瑞推荐', '宁曼', '办公'] }, adminCookie);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.prefixes, ['杰瑞推荐', '宁曼', '办公']);
+  assert.equal(body.max, 3);
+  const code = (await (await post('/api/admin/codes', { label: '前缀权限测试', maxUses: 1 }, adminCookie)).json()).code;
+  const registration = await post('/api/register', { user: '前缀普通用户', name: '前缀普通用户', pin: '1111', code });
+  assert.equal(registration.status, 201);
+  assert.equal((await post('/api/admin/name-prefixes', { prefixes: ['非法'] }, registration.headers.get('set-cookie'))).status, 403);
+  const overview = await (await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } })).json();
+  assert.deepEqual(overview.namePrefixes.prefixes, ['杰瑞推荐', '宁曼', '办公']);
+});
+
+test('prefixes merge with Google place names into a fast search index', async () => {
+  await post('/api/admin/name-prefixes', { prefixes: ['杰瑞推荐', '宁曼'] }, adminCookie);
+  const response = await post('/api/contributions', { mapsUrl: 'https://www.google.com/maps/place/Prefix+Cafe/@18.7967,98.9676,17z', reasonTag: '必吃', category: '咖啡', showSharer: false }, adminCookie);
+  assert.equal(response.status, 201);
+  const item = (await response.json()).item;
+  assert.equal(item.name, 'Prefix Cafe');
+  assert.equal(item.displayName, '杰瑞推荐 宁曼 // Prefix Cafe // 宁曼咖啡');
+  assert.ok(item.searchText.includes('杰瑞推荐') && item.searchText.includes('Prefix Cafe'));
+  const places = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
+  assert.ok(places.items.some(x => x.id === item.id && x.searchText.includes('宁曼')));
+  await post('/api/admin/name-prefixes', { prefixes: [] }, adminCookie);
+});
+
+test('legacy shared records are normalized and searchable again', async () => {
+  const fs = await import('node:fs');
+  const file = path.join(runtime, 'place-contributions.json');
+  const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+  rows.push({ id: 'legacy001', mapsUrl: 'https://www.google.com/maps/place/Legacy+Bistro/@18.7883,98.9853,17z', placeName: '必吃 // Legacy Bistro // 古城咖啡', reasonTag: '必吃', category: '咖啡', description: '', showSharer: false, sharerId: 'admin', status: 'active', createdAt: new Date().toISOString(), provider: 'user' });
+  rows.push({ id: 'legacy002', mapsUrl: 'https://www.google.com/maps/place/Repaired+Shop/@18.7883,98.9853,17z', placeName: '朋友推荐', reasonTag: '推荐', category: '咖啡', description: '', showSharer: false, sharerId: 'admin', status: 'active', createdAt: new Date().toISOString(), provider: 'user' });
+  fs.writeFileSync(file, JSON.stringify(rows));
+  const places = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
+  const legacy = places.items.find(x => x.id === 'community-legacy001');
+  assert.ok(legacy);
+  assert.equal(legacy.name, 'Legacy Bistro');
+  assert.equal(legacy.displayName, '必吃 // Legacy Bistro // 宁曼咖啡');
+  assert.ok(legacy.searchText.includes('Legacy Bistro'));
+  const repair = await post('/api/admin/contributions/repair', {}, adminCookie);
+  assert.equal(repair.status, 200);
+  const result = await repair.json();
+  assert.ok(result.repaired >= 2);
+  const after = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
+  assert.equal(after.items.find(x => x.id === 'community-legacy002').name, 'Repaired Shop');
+});
