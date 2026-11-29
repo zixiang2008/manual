@@ -108,12 +108,13 @@ function contributionItem(row) {
 }
 // 从地图链接的查询词中提取真实店名：泰文混合名优先保留泰文主名，避免只剩坐标或门牌号。
 function placeNameFromQuery(raw) {
-  const head = String(raw || '').replace(/\s+/g, ' ').trim().split(',')[0];
+  const parts = String(raw || '').replace(/\s+/g, ' ').trim().split(',').map(x => x.trim()).filter(Boolean), head = parts[0] || '';
   const thaiParts = head.match(/[\p{Script=Thai}][\p{Script=Thai}\d\s]*[\p{Script=Thai}\d]/gu) || [];
   const meaningful = thaiParts.map(x => x.replace(/\s+/g, ' ').trim()).filter(x => Array.from(x).length >= 3 && !/^(เชียงใหม่|จังหวัด|อำเภอ|ตำบล|ถนน|หมู่)/u.test(x));
   if (meaningful.length) return shortPlaceName(meaningful.join(' ').slice(0, 40));
-  const direct = googleNameFromResolvedUrl(head);
-  return direct ? shortPlaceName(direct) : '';
+  // 跳过纯门牌号段，取第一个含字母的段作为店名（如 "175, Akha Ama Phrasingh, ..."）。
+  const candidate = parts.find(x => /[\p{L}]/u.test(x) && !/^[\d\s]+$/.test(x)) || head;
+  return shortPlaceName(candidate.replace(/^[A-Z0-9]{3,5}\s+\d[A-Z0-9]\s+/i, ''));
 }
 // 跟随短链解析真实店名。
 async function resolveRealPlaceName(mapsUrl) {
