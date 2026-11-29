@@ -39,6 +39,7 @@ set -e
 RDIR="$1"
 DOCKER="$2"
 STAMP="$3"
+CT="$4"
 mkdir -p /volume2/docker/chiang-mai-life-backups
 if [ -d "$RDIR" ]; then
   tar --exclude='chiang-mai-life/media' -czf "/volume2/docker/chiang-mai-life-backups/pre-deploy-$STAMP.tgz" -C /volume2/docker chiang-mai-life
@@ -66,9 +67,15 @@ chmod 777 "$RDIR/runtime" "$RDIR/data" "$RDIR/media"
 cd "$RDIR"
 "$DOCKER" compose up -d --build
 "$DOCKER" ps --filter name=chiang --format '{{.Names}} | {{.Status}}'
+
+# v30：代码更新后在 NAS 容器内执行一次历史记录补齐（wget 跟随短链，稳定可靠）。
+echo "正在执行历史记录补齐..."
+"$DOCKER" exec -u node "$CT" node /app/scripts/repair-contributions.mjs || \
+  "$DOCKER" exec "$CT" node /app/scripts/repair-contributions.mjs || \
+  echo "补齐脚本执行失败，但不影响部署"
 REMOTE_SCRIPT
 } | ssh -o BatchMode=yes -o ConnectTimeout=15 "$NAS" \
-  "sudo -S sh -s -- '$RDIR' '$DOCKER' '$STAMP'" \
+  "sudo -S sh -s -- '$RDIR' '$DOCKER' '$STAMP' '$CT'" \
   2>&1 | grep -vE 'WARNING|vulnerable|openssh|may need|^\*\*|Password'
 
 echo "远端备份：/volume2/docker/chiang-mai-life-backups/pre-deploy-$STAMP.tgz"

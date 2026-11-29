@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { shortPlaceName, shortMemoryLabel, detailedCategory, googleNameFromResolvedUrl } from './scripts/place-taxonomy.mjs';
 
@@ -116,17 +116,20 @@ function placeNameFromQuery(raw) {
   const candidate = parts.find(x => /[\p{L}]/u.test(x) && !/^[\d\s]+$/.test(x)) || head;
   return shortPlaceName(candidate.replace(/^[A-Z0-9]{3,5}\s+\d[A-Z0-9]\s+/i, ''));
 }
-// 跟随短链解析真实店名。
-async function resolveRealPlaceName(mapsUrl) {
+// 跟随短链解析真实店名。容器内有 wget、无 curl，node fetch 对 Google 短链不稳定，故优先 wget。
+function resolveRealPlaceName(mapsUrl) {
   const directQuery = placeNameFromQuery(placeNameFromMapsUrl(mapsUrl));
   if (directQuery) return directQuery;
+  let finalUrl = mapsUrl;
   try {
-    const response = await fetch(mapsUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ChiangMaiLifeBot/1.0)' } });
-    const resolvedUrl = response.url || mapsUrl;
-    let query = '';
-    try { query = new URL(resolvedUrl).searchParams.get('q') || ''; } catch {}
-    return placeNameFromQuery(query || placeNameFromMapsUrl(resolvedUrl));
-  } catch { return ''; }
+    execFileSync('wget', ['-S', '-O', '/dev/null', '-T', '20', mapsUrl], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    const locations = [...String(error.stderr || '').matchAll(/Location:\s*(\S+)/gi)].map(m => m[1]);
+    if (locations.length) finalUrl = locations.at(-1);
+  }
+  let query = '';
+  try { query = new URL(finalUrl).searchParams.get('q') || ''; } catch {}
+  return placeNameFromQuery(query || placeNameFromMapsUrl(finalUrl));
 }
 // 判断一条记录的店名是否只是推荐原因占位（历史 bug 的核心特征）。
 function needsNameRepair(row) {
