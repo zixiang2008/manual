@@ -46,7 +46,7 @@
       this.container.replaceChildren();
       this.container.classList.add('pure-vector-map');
       this.container.setAttribute('data-renderer', 'svg-code-only');
-      this.svg = el('svg', { viewBox: '0 0 1000 1000', role: 'application', 'aria-label': '清迈纯代码矢量地图', preserveAspectRatio: 'xMidYMid slice' });
+      this.svg = el('svg', { viewBox: '0 0 1000 1000', role: 'group', 'aria-label': '清迈纯代码矢量地图' });
       const defs = el('defs');
       const pattern = el('pattern', { id: 'map-grid', width: '80', height: '80', patternUnits: 'userSpaceOnUse' });
       pattern.append(el('path', { d: 'M80 0H0V80', fill: 'none', stroke: 'currentColor', 'stroke-width': '1', opacity: '.08' }));
@@ -62,6 +62,7 @@
       this.world.append(this.guideLayer, this.placeLayer, this.userLayer);
       this.svg.append(this.world);
       this.container.append(this.svg);
+      if ('ResizeObserver' in window) new ResizeObserver(() => this.render()).observe(this.container);
     }
 
     drawTerrain() {
@@ -100,14 +101,17 @@
         this.zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? .55 : -.55);
       }, { passive: false });
       this.svg.addEventListener('pointerdown', event => {
-        this.svg.setPointerCapture?.(event.pointerId);
-        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (event.button !== 0) return;
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
       });
       this.svg.addEventListener('pointermove', event => {
         const previous = this.pointers.get(event.pointerId);
         if (!previous) return;
         const before = [...this.pointers.values()];
-        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (this.pointers.size === 1 && !this.svg.hasPointerCapture(event.pointerId) &&
+            Math.hypot(event.clientX - previous.startX, event.clientY - previous.startY) < 5) return;
+        this.svg.setPointerCapture(event.pointerId);
+        this.pointers.set(event.pointerId, { ...previous, x: event.clientX, y: event.clientY });
         const after = [...this.pointers.values()];
         if (after.length === 1) this.pan(event.clientX - previous.x, event.clientY - previous.y);
         else if (after.length === 2) {
@@ -119,42 +123,45 @@
       const release = event => this.pointers.delete(event.pointerId);
       this.svg.addEventListener('pointerup', release);
       this.svg.addEventListener('pointercancel', release);
+      this.svg.addEventListener('lostpointercapture', release);
     }
 
     viewport() {
       const scale = 2 ** (this.zoom - 9.4);
-      const size = 1000 / scale;
+      const rect = this.svg.getBoundingClientRect();
+      const pixel = 1000 / (scale * Math.max(1, Math.min(rect.width, rect.height)));
+      const width = (rect.width || 1) * pixel, height = (rect.height || 1) * pixel;
       const p = this.project(this.center);
-      return { x: clamp(p.x - size / 2, 0, 1000 - size), y: clamp(p.y - size / 2, 0, 1000 - size), size };
+      const edge = (center, size) => size >= 1000 ? (1000 - size) / 2 : clamp(center - size / 2, 0, 1000 - size);
+      return { x: edge(p.x, width), y: edge(p.y, height), width, height, pixel };
     }
 
     renderViewport() {
       const v = this.viewport();
-      this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.size} ${v.size}`);
+      this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.width} ${v.height}`);
       this.container.classList.toggle('is-overview', this.zoom < (this.guide?.snap?.guideMinZoom || 10.8));
     }
 
     pan(dx, dy) {
-      const rect = this.svg.getBoundingClientRect();
       const v = this.viewport();
-      const p = this.project(this.center);
-      this.center = this.unproject({ x: p.x - dx / rect.width * v.size, y: p.y - dy / rect.height * v.size });
+      this.center = this.unproject({ x: v.x + v.width / 2 - dx * v.pixel, y: v.y + v.height / 2 - dy * v.pixel });
       this.renderViewport();
     }
 
     zoomAt(clientX, clientY, delta) {
       const rect = this.svg.getBoundingClientRect();
       const before = this.viewport();
-      const anchor = { x: before.x + (clientX - rect.left) / rect.width * before.size, y: before.y + (clientY - rect.top) / rect.height * before.size };
+      if (!rect.width || !rect.height || !Number.isFinite(delta)) return;
+      const anchor = { x: before.x + (clientX - rect.left) * before.pixel, y: before.y + (clientY - rect.top) * before.pixel };
       this.zoom = clamp(this.zoom + delta, 9.4, 15);
-      const afterSize = this.viewport().size;
-      const centre = { x: anchor.x - ((clientX - rect.left) / rect.width - .5) * afterSize, y: anchor.y - ((clientY - rect.top) / rect.height - .5) * afterSize };
+      const { pixel } = this.viewport();
+      const centre = { x: anchor.x - (clientX - rect.left - rect.width / 2) * pixel, y: anchor.y - (clientY - rect.top - rect.height / 2) * pixel };
       this.center = this.unproject(centre);
       this.render();
     }
 
     render() { this.renderViewport(); this.renderPlaces(); this.renderUser(); }
-    resize() { this.renderViewport(); }
+    resize() { this.render(); }
     getZoom() { return this.zoom; }
     fitBounds() { this.center = { ...this.config.center }; this.zoom = 9.4; this.render(); }
     easeTo(options = {}) {
@@ -168,11 +175,13 @@
     renderPlaces() {
       if (!this.placeLayer) return;
       this.placeLayer.replaceChildren();
-      const overview = this.zoom < 10.8;
+      const overview = this.zoom < 13;
+      const { pixel } = this.viewport();
+      const cell = 56 * pixel;
       const groups = new Map();
       this.places.forEach(item => {
         const point = this.project(item.location);
-        const key = overview ? `${Math.round(point.x / 85)}:${Math.round(point.y / 85)}` : item.id;
+        const key = this.zoom < 15 ? `${Math.round(point.x / cell)}:${Math.round(point.y / cell)}` : item.id;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ item, point });
       });
@@ -180,16 +189,17 @@
         const x = rows.reduce((n, row) => n + row.point.x, 0) / rows.length;
         const y = rows.reduce((n, row) => n + row.point.y, 0) / rows.length;
         if (rows.length > 1) {
-          const group = el('g', { class: 'vector-cluster', tabindex: '0', role: 'button', 'aria-label': `${rows.length} 个地点`, transform: `translate(${x} ${y})` });
+          const group = el('g', { class: 'vector-cluster', tabindex: '0', role: 'button', 'aria-label': `${rows.length} 个地点`, transform: `translate(${x} ${y}) scale(${pixel})` });
           group.append(el('circle', { r: '22' }), el('text', { y: '5', 'text-anchor': 'middle' }, String(rows.length)));
-          const open = () => { this.center = this.unproject({ x, y }); this.zoom = Math.min(12, this.zoom + 1.8); this.render(); };
+          const open = () => { this.center = this.unproject({ x, y }); this.zoom = Math.min(15, this.zoom + 1.4); this.render(); };
           group.addEventListener('click', open); group.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') open(); });
           this.placeLayer.append(group);
         } else {
           const { item, point } = rows[0];
-          const group = el('g', { class: `vector-pin${item.id === window.__selectedMapPlace ? ' selected' : ''}`, tabindex: '0', role: 'button', 'aria-label': `${item.category}，${item.name || item.title}`, transform: `translate(${point.x} ${point.y})`, style: `--marker-color:${item.color}` });
+          const group = el('g', { class: `vector-pin${item.id === window.__selectedMapPlace ? ' selected' : ''}`, tabindex: '0', role: 'button', 'aria-label': `${item.category}，${item.name || item.title}`, transform: `translate(${point.x} ${point.y}) scale(${pixel})`, style: `--marker-color:${item.color}` });
           group.append(el('circle', { r: '13' }), el('text', { class: 'vector-pin-icon', y: '5', 'text-anchor': 'middle' }, item.icon || '•'));
-          if (!overview) group.append(el('text', { class: 'vector-pin-name', x: '18', y: '5' }, String(item.name || item.title).slice(0, 22)));
+          group.prepend(el('circle', { r: '22', style: 'fill:transparent;stroke:none' }));
+          if (!overview && item.id === window.__selectedMapPlace) group.append(el('text', { class: 'vector-pin-name', x: '18', y: '5' }, String(item.name || item.title).slice(0, 22)));
           const open = event => { event.stopPropagation(); this.onSelect?.(item.id); };
           group.addEventListener('click', open); group.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') open(e); });
           this.placeLayer.append(group);
