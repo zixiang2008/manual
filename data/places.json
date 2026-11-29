@@ -1,9 +1,10 @@
 {
   "source": {
     "title": "泰国🇹🇭手册 By Caishen",
-    "fetchedAt": "2026-10-27T14:31:33.384Z",
-    "lastEdited": "2026-10-26T11:19:00.000Z",
-    "direction": "notion-to-website"
+    "fetchedAt": "2026-11-29T16:00:37.495Z",
+    "lastEdited": "2026-11-04T10:51:00.000Z",
+    "direction": "notion-import-into-nas-canonical",
+    "canonicalStore": "nas/data/places.json + nas/runtime"
   },
   "categories": [
     "一，咖啡馆系列",
@@ -3034,6 +3035,43 @@
       "detailCategory": "肉食"
     },
     {
+      "id": "408be1e3471d806c81adfd384a27c44f",
+      "sourceTitle": "日料+寿喜锅宁曼自助‖MOTOE by Shabu Moto",
+      "title": "日料寿喜锅宁 // MOTOE by Shabu Moto // 宁曼咖啡",
+      "hint": "日料+寿喜锅宁曼自助",
+      "memoryKeyword": "日料+寿喜锅宁曼自助",
+      "name": "MOTOE by Shabu Moto",
+      "category": "四，自助餐，จิ้มจุ่ม(小火锅)",
+      "description": "https://maps.app.goo.gl/1UZU3ecHGR1hnEH6A?g_st=ic",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "https://maps.app.goo.gl/1UZU3ecHGR1hnEH6A?g_st=ic",
+          "depth": 0,
+          "links": [
+            {
+              "text": "https://maps.app.goo.gl/1UZU3ecHGR1hnEH6A?g_st=ic",
+              "url": "https://maps.app.goo.gl/1UZU3ecHGR1hnEH6A?g_st=ic"
+            }
+          ]
+        }
+      ],
+      "images": [],
+      "maps": [
+        "https://maps.app.goo.gl/1UZU3ecHGR1hnEH6A?g_st=ic"
+      ],
+      "links": [],
+      "cover": null,
+      "lastEdited": "2026-10-29T09:21:00.000Z",
+      "memoryLabel": "日料寿喜锅宁",
+      "displayName": "MOTOE by Shabu Moto",
+      "tags": [
+        "日料寿喜锅宁",
+        "宁曼咖啡"
+      ],
+      "detailCategory": "宁曼咖啡"
+    },
+    {
       "id": "2a7be1e3471d80148044c4c370fd78f9",
       "sourceTitle": "菜市场酒吧 // Look Inside CNX // 酒吧",
       "title": "菜市场酒吧 // Look Inside CNX // 酒吧",
@@ -4127,7 +4165,7 @@
         {
           "type": "video",
           "text": "相关链接",
-          "url": "https://prod-files-secure.s3.us-west-2.amazonaws.com/f5d5f2ff-0286-4b9c-ac94-f96161eb1ce0/05fbc919-215f-4770-af21-db485b41aeaf/video_cache_2A35BD94-7551-4F0C-81D9-D8A6DF2F0A7F.mov?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=ASIAZI2LB466UCNJHL7S%2F20261027%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261027T143006Z&X-Amz-Expires=3600&X-Amz-Security-Token=IQoJb3JpZ2luX2VjECYaCXVzLXdlc3QtMiJHMEUCIQDXZgjdNQkXJK3J50PWd1%2FrqwiY9qsfewkugeGRJwVNPAIgBrA5I%2Fyr9o%2Fnbt8vJdwqBNf2pAAyOuypD5TbRJv1O6QqiAQI7v%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FARAAGgw2Mzc0MjMxODM4MDUiDAuNVzBPaMa6cmDP2yrcA3%2FqUT4FYTYqANZ2%2B%2Fl1xnRNHqqH9TwaUXqhvvgkT5HU2OyHItH0EQ1tjTzLc%2FvmnoFGZLzl35Licc4rwwNPsk1e4xpMqC7N3WGSGdK%2Bai7rfeoVkTbNZ2UOLMFLAf5JMl3YIHvVjtQRUQcaKutM8LVwSDtrE0LNxmjfSNkr1LiafFTsktbB%2FhDjBcILz6P1bKqwSlOOgMlaQXMiziqCavSKkBECTeXAwGsWLZgTN8bZBsh%2FaYwgsrnwcxVe5MpJxcb9WXQBrdqufl9ErV6VJZzq%2BRFycEkTVVA%2FTvyrdSBIl2NGiYinYavOKKVZ4gYiW9EaoGf2P5%2FDRzJSFNNBip2z9CHhCG3HTKO3%2FxYApjnseRP2d6znM1s3SoJdC4ZR0IdkWsdCDgtz2U1f3uQF0hH3H1F0NQjTOk5dJ3RgV0P514gKeWMMNKTUeGxJ6pcA85wYWfdobr3L4NniGzqfZZJt9C9Fx2MVXKUYLmDtEAiP0uPPljsVIzlTUS7srDFKX7pcdw6TH8JwMG%2FPlid8%2FZ1raicjU%2BCReDGjBiyr7mhqPYWXgxAvOpubeKduvQvDpc1fPRxHlb6ZVVWmzGqUIBsmQw3iRxbKV8H6qMyDZby%2FU%2FwhvKp00AM2O4XyMIHUgtcGOqUB2qyTakxdMPvF2Q%2BNsZTuPAT%2FM9WcTnHhEXnsLi1NmpL6VL9Fw5OY9JOAXkoi9hZEp79Uxghol9e5t2eEaspEa55baypQw%2FUTirILqpSK%2FJwI%2BNvmWIoA1QK7PhOWFaCfySXqWY36F4ARkQXgaGJYJxisg6Q1ZE8U54JLDMtzqb%2FJY%2BXjSZdE1xb4aMNkj1NlDLbmyrcuD5TFEeJH8vhZpzKG%2BLCZ&X-Amz-Signature=9915bb25cd4196740f15b54905e14d22f290c9babd95b78864547319817b006f&X-Amz-SignedHeaders=host&x-amz-checksum-mode=ENABLED&x-id=GetObject",
+          "url": "https://prod-files-secure.s3.us-west-2.amazonaws.com/f5d5f2ff-0286-4b9c-ac94-f96161eb1ce0/05fbc919-215f-4770-af21-db485b41aeaf/video_cache_2A35BD94-7551-4F0C-81D9-D8A6DF2F0A7F.mov?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=ASIAZI2LB466Z6LYNTPF%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T155903Z&X-Amz-Expires=3600&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEDwaCXVzLXdlc3QtMiJIMEYCIQC6oHhr%2BPLVGRc7b835nsmGbBwVGTAEvZaNxluA2oi5XQIhAPF7gz2f%2FmWE0%2BhJwormQi5kSa%2B8n4oj0QVmnf81oVdFKv8DCAUQABoMNjM3NDIzMTgzODA1IgyrtaB6PNqk%2BhfdVd8q3ANmRcKFwDSoaijsfYONvgEYonsaU6J9sEUu22hMjORTprTkeqdYahkjon%2B%2F5YIqrAtDnuLdYBeoqF6BsGjXOYaz1yqJJYSqTm63LAy7xip%2Bi9PAFt7KayZVUqpxch192NdQ9U1FfsF5wjBtCg8A4MtvMDKwrwBerxWc0TZ83dOD9r6LfDlePUgSp4Invne%2FLxRQTxrNQ17aIk6kctKcvNsFFaOCrbPWIRs1Yw0DD6CqzXVKBbPKpA6gOjM8q01pcsfs%2BDrlwA77RcoaCSMekYTHPT%2F1ZdkWiVG%2BMIt%2F%2Fo9H72igM7jnk6NbjAXAQc%2F6PQvHVDhibgD%2F4yNRVfUz%2FEDdqZmOSLM8bjds3QF0%2BQT%2F%2BvYYjoc%2FCK2%2BE%2FFvk9V%2BsgS109neRURLSfSA%2BlrYjcacLpymOC5BEj2ahi6Qc6TwcXShRL6lYwX87nO0DKbBpC9Zg2sN4m5hrmBKz%2FUc28OplJVAop5pdEQ7XpMFuW%2BxmllCUdSHscrc13w%2FGF49jz3vM0pLSUBpBlORk6WamFlkTdloZFYAIByiioJawTZ5%2B3jin6Rdw4qWr4Em%2Ba%2FT%2FjK3dduewFu3t9pOMNjIrimLedyr3mddDB9yiVV7%2Bu3WBm5o93TaXDxz%2FY9BlTDaqbDYBjqkAcuPlGHi8Vs4EuRF2%2BmTefyta6Uk0XERn0WnnvV6Duq5v3PE%2B6NDlc0ciL%2BE0doELQvrZVBfXFfyDtVzM60GMlF6o4W4NIqF2eCH0InTwrvl4UfRfmnemKM4cdxojMQBa4MptZ64hSsBCZyIEEBCFM5b9dzTFQGpNUW7QmT3IwWBIHPNpAxc86Mnh9tAN6q0Dzv28XcPJOrfRBhG4Aeortlmey7l&X-Amz-Signature=4091e492c499a31286eb6f6074a7964c4832b60f71d9f63dbe131a5a53cdd513&X-Amz-SignedHeaders=host&x-amz-checksum-mode=ENABLED&x-id=GetObject",
           "depth": 0
         },
         {
@@ -4170,7 +4208,7 @@
       "links": [
         {
           "text": "相关链接",
-          "url": "https://prod-files-secure.s3.us-west-2.amazonaws.com/f5d5f2ff-0286-4b9c-ac94-f96161eb1ce0/05fbc919-215f-4770-af21-db485b41aeaf/video_cache_2A35BD94-7551-4F0C-81D9-D8A6DF2F0A7F.mov?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=ASIAZI2LB466UCNJHL7S%2F20261027%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261027T143006Z&X-Amz-Expires=3600&X-Amz-Security-Token=IQoJb3JpZ2luX2VjECYaCXVzLXdlc3QtMiJHMEUCIQDXZgjdNQkXJK3J50PWd1%2FrqwiY9qsfewkugeGRJwVNPAIgBrA5I%2Fyr9o%2Fnbt8vJdwqBNf2pAAyOuypD5TbRJv1O6QqiAQI7v%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FARAAGgw2Mzc0MjMxODM4MDUiDAuNVzBPaMa6cmDP2yrcA3%2FqUT4FYTYqANZ2%2B%2Fl1xnRNHqqH9TwaUXqhvvgkT5HU2OyHItH0EQ1tjTzLc%2FvmnoFGZLzl35Licc4rwwNPsk1e4xpMqC7N3WGSGdK%2Bai7rfeoVkTbNZ2UOLMFLAf5JMl3YIHvVjtQRUQcaKutM8LVwSDtrE0LNxmjfSNkr1LiafFTsktbB%2FhDjBcILz6P1bKqwSlOOgMlaQXMiziqCavSKkBECTeXAwGsWLZgTN8bZBsh%2FaYwgsrnwcxVe5MpJxcb9WXQBrdqufl9ErV6VJZzq%2BRFycEkTVVA%2FTvyrdSBIl2NGiYinYavOKKVZ4gYiW9EaoGf2P5%2FDRzJSFNNBip2z9CHhCG3HTKO3%2FxYApjnseRP2d6znM1s3SoJdC4ZR0IdkWsdCDgtz2U1f3uQF0hH3H1F0NQjTOk5dJ3RgV0P514gKeWMMNKTUeGxJ6pcA85wYWfdobr3L4NniGzqfZZJt9C9Fx2MVXKUYLmDtEAiP0uPPljsVIzlTUS7srDFKX7pcdw6TH8JwMG%2FPlid8%2FZ1raicjU%2BCReDGjBiyr7mhqPYWXgxAvOpubeKduvQvDpc1fPRxHlb6ZVVWmzGqUIBsmQw3iRxbKV8H6qMyDZby%2FU%2FwhvKp00AM2O4XyMIHUgtcGOqUB2qyTakxdMPvF2Q%2BNsZTuPAT%2FM9WcTnHhEXnsLi1NmpL6VL9Fw5OY9JOAXkoi9hZEp79Uxghol9e5t2eEaspEa55baypQw%2FUTirILqpSK%2FJwI%2BNvmWIoA1QK7PhOWFaCfySXqWY36F4ARkQXgaGJYJxisg6Q1ZE8U54JLDMtzqb%2FJY%2BXjSZdE1xb4aMNkj1NlDLbmyrcuD5TFEeJH8vhZpzKG%2BLCZ&X-Amz-Signature=9915bb25cd4196740f15b54905e14d22f290c9babd95b78864547319817b006f&X-Amz-SignedHeaders=host&x-amz-checksum-mode=ENABLED&x-id=GetObject"
+          "url": "https://prod-files-secure.s3.us-west-2.amazonaws.com/f5d5f2ff-0286-4b9c-ac94-f96161eb1ce0/05fbc919-215f-4770-af21-db485b41aeaf/video_cache_2A35BD94-7551-4F0C-81D9-D8A6DF2F0A7F.mov?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=ASIAZI2LB466Z6LYNTPF%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T155903Z&X-Amz-Expires=3600&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEDwaCXVzLXdlc3QtMiJIMEYCIQC6oHhr%2BPLVGRc7b835nsmGbBwVGTAEvZaNxluA2oi5XQIhAPF7gz2f%2FmWE0%2BhJwormQi5kSa%2B8n4oj0QVmnf81oVdFKv8DCAUQABoMNjM3NDIzMTgzODA1IgyrtaB6PNqk%2BhfdVd8q3ANmRcKFwDSoaijsfYONvgEYonsaU6J9sEUu22hMjORTprTkeqdYahkjon%2B%2F5YIqrAtDnuLdYBeoqF6BsGjXOYaz1yqJJYSqTm63LAy7xip%2Bi9PAFt7KayZVUqpxch192NdQ9U1FfsF5wjBtCg8A4MtvMDKwrwBerxWc0TZ83dOD9r6LfDlePUgSp4Invne%2FLxRQTxrNQ17aIk6kctKcvNsFFaOCrbPWIRs1Yw0DD6CqzXVKBbPKpA6gOjM8q01pcsfs%2BDrlwA77RcoaCSMekYTHPT%2F1ZdkWiVG%2BMIt%2F%2Fo9H72igM7jnk6NbjAXAQc%2F6PQvHVDhibgD%2F4yNRVfUz%2FEDdqZmOSLM8bjds3QF0%2BQT%2F%2BvYYjoc%2FCK2%2BE%2FFvk9V%2BsgS109neRURLSfSA%2BlrYjcacLpymOC5BEj2ahi6Qc6TwcXShRL6lYwX87nO0DKbBpC9Zg2sN4m5hrmBKz%2FUc28OplJVAop5pdEQ7XpMFuW%2BxmllCUdSHscrc13w%2FGF49jz3vM0pLSUBpBlORk6WamFlkTdloZFYAIByiioJawTZ5%2B3jin6Rdw4qWr4Em%2Ba%2FT%2FjK3dduewFu3t9pOMNjIrimLedyr3mddDB9yiVV7%2Bu3WBm5o93TaXDxz%2FY9BlTDaqbDYBjqkAcuPlGHi8Vs4EuRF2%2BmTefyta6Uk0XERn0WnnvV6Duq5v3PE%2B6NDlc0ciL%2BE0doELQvrZVBfXFfyDtVzM60GMlF6o4W4NIqF2eCH0InTwrvl4UfRfmnemKM4cdxojMQBa4MptZ64hSsBCZyIEEBCFM5b9dzTFQGpNUW7QmT3IwWBIHPNpAxc86Mnh9tAN6q0Dzv28XcPJOrfRBhG4Aeortlmey7l&X-Amz-Signature=4091e492c499a31286eb6f6074a7964c4832b60f71d9f63dbe131a5a53cdd513&X-Amz-SignedHeaders=host&x-amz-checksum-mode=ENABLED&x-id=GetObject"
         }
       ],
       "cover": null,
@@ -4861,6 +4899,43 @@
         "轻食"
       ],
       "detailCategory": "轻食"
+    },
+    {
+      "id": "40ebe1e3471d8052a0f1e21178bb4875",
+      "sourceTitle": "酸奶素食‖29 Coffties Vegan - Vegetarian home cook restaurant",
+      "title": "酸奶素食 // 29 Coffties Vegan - Vegetarian home cook // 素食",
+      "hint": "酸奶素食",
+      "memoryKeyword": "酸奶素食",
+      "name": "29 Coffties Vegan - Vegetarian home cook",
+      "category": "Brunch&减脂餐",
+      "description": "https://maps.app.goo.gl/erqo7mRYzaZgerBJ7?g_st=ic",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "https://maps.app.goo.gl/erqo7mRYzaZgerBJ7?g_st=ic",
+          "depth": 0,
+          "links": [
+            {
+              "text": "https://maps.app.goo.gl/erqo7mRYzaZgerBJ7?g_st=ic",
+              "url": "https://maps.app.goo.gl/erqo7mRYzaZgerBJ7?g_st=ic"
+            }
+          ]
+        }
+      ],
+      "images": [],
+      "maps": [
+        "https://maps.app.goo.gl/erqo7mRYzaZgerBJ7?g_st=ic"
+      ],
+      "links": [],
+      "cover": null,
+      "lastEdited": "2026-11-04T10:52:00.000Z",
+      "memoryLabel": "酸奶素食",
+      "displayName": "29 Coffties Vegan - Vegetarian home cook",
+      "tags": [
+        "酸奶素食",
+        "素食"
+      ],
+      "detailCategory": "素食"
     },
     {
       "id": "2a3be1e3471d80288579dc50c8d31936",
