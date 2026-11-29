@@ -79,3 +79,35 @@ test('legacy shared records are normalized and searchable again', async () => {
   const after = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
   assert.equal(after.items.find(x => x.id === 'community-legacy002').name, 'Repaired Shop');
 });
+
+test('custom names join with ‖ and prefix the Google place name', async () => {
+  const response = await post('/api/admin/name-prefixes', { nameOne: 'Jerry汗蒸馆', nameTwo: '杭东' }, adminCookie);
+  assert.equal(response.status, 200);
+  const config = await response.json();
+  assert.equal(config.customPrefix, 'Jerry汗蒸馆‖杭东');
+  const shared = await post('/api/contributions', { mapsUrl: 'https://www.google.com/maps/place/Custom+Bistro/@18.8,98.9,17z', reasonTag: '必吃', category: '咖啡', showSharer: false }, adminCookie);
+  assert.equal(shared.status, 201);
+  const item = (await shared.json()).item;
+  assert.equal(item.displayName, 'Jerry汗蒸馆‖杭东@Custom Bistro');
+  assert.ok(item.searchText.includes('Jerry汗蒸馆') && item.searchText.includes('杭东'));
+  await post('/api/admin/name-prefixes', { nameOne: '', nameTwo: '' }, adminCookie);
+});
+
+test('duplicate check endpoint finds existing places before submit', async () => {
+  const fresh = await fetch(base + '/api/places/duplicate?mapsUrl=' + encodeURIComponent('https://www.google.com/maps/place/Unique+Check+Place/@18.9,98.8,17z'), { headers: { cookie: adminCookie } });
+  assert.equal(fresh.status, 200);
+  assert.equal((await fresh.json()).duplicate, false);
+  const existing = await fetch(base + '/api/places/duplicate?mapsUrl=' + encodeURIComponent('https://www.google.com/maps/place/Prefix+Cafe/@18.7967,98.9676,17z'), { headers: { cookie: adminCookie } });
+  assert.equal(existing.status, 200);
+  const body = await existing.json();
+  assert.equal(body.duplicate, true);
+  assert.ok(body.item && body.item.id);
+});
+
+test('contribution duplicate returns the original item for direct editing', async () => {
+  const response = await post('/api/contributions', { mapsUrl: 'https://www.google.com/maps/place/Prefix+Cafe/@18.7967,98.9676,17z', reasonTag: '重复', category: '咖啡', showSharer: false }, adminCookie);
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.duplicate, true);
+  assert.ok(body.item && body.item.id);
+});
