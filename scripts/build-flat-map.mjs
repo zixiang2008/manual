@@ -1,6 +1,6 @@
 // 生成「清迈平面地图」的共享配置（演示页与正式站各一份，内容完全一致）
 // 运行：node scripts/build-flat-map.mjs
-// 底图 assets/chiang-mai-basemap.png 由 OSM zoom 11 瓦片拼接，见仓库根目录 chiang-mai-basemap.json
+// v32 起只生成投影边界；地图由浏览器内 SVG 代码绘制，不再生成或引用栅格底图。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CENTER = { lng: 98.9853, lat: 18.7883 }; // 清迈老城中心
 const HALF_KM = 50;                             // 上下左右各 50km，用户指定的上限
-const Z = 11, TILE = 256, N = 2 ** Z;
 
 const dLat = HALF_KM / 111.32;
 const dLng = HALF_KM / (111.32 * Math.cos(CENTER.lat * Math.PI / 180));
@@ -17,40 +16,13 @@ const bounds = {
   south: CENTER.lat - dLat, north: CENTER.lat + dLat
 };
 
-const lon2x = (lng) => (lng + 180) / 360 * N;
-const lat2y = (lat) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N;
-const x0 = Math.floor(lon2x(bounds.west)), y0 = Math.floor(lat2y(bounds.north));
-const originX = x0 * TILE, originY = y0 * TILE;
-const width = (Math.floor(lon2x(bounds.east)) - x0 + 1) * TILE;
-const height = (Math.floor(lat2y(bounds.south)) - y0 + 1) * TILE;
-const frame = {
-  left: lon2x(bounds.west) * TILE - originX,
-  right: lon2x(bounds.east) * TILE - originX,
-  top: lat2y(bounds.north) * TILE - originY,
-  bottom: lat2y(bounds.south) * TILE - originY
-};
-// 拼接底图 PNG 的四角经纬度，供 MapLibre image source 作为离线兜底底图使用
-const mapScale = N * TILE;
-const lngOf = (x) => x / mapScale * 360 - 180;
-const latOf = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / mapScale))) * 180 / Math.PI;
-const corners = [
-  [lngOf(originX), latOf(originY)],                   // 左上
-  [lngOf(originX + width), latOf(originY)],           // 右上
-  [lngOf(originX + width), latOf(originY + height)],  // 右下
-  [lngOf(originX), latOf(originY + height)]           // 左下
-];
-
 const config = {
-  version: 1,
+  version: 2,
   center: CENTER,
   halfKm: HALF_KM,
   bounds,
   boundsLabel: { west: 'W 98.5109°', east: 'E 99.4597°', north: 'N 19.2375°', south: 'S 18.3391°' },
-  basemap: {
-    image: 'chiang-mai-basemap.png',
-    zoom: Z, tileSize: TILE, originX, originY, width, height, frame, corners,
-    attribution: '© OpenStreetMap contributors (ODbL)'
-  },
+  renderer: 'pure-svg',
   directions: {
     zh: { N: '北', E: '东', S: '南', W: '西' },
     en: { N: 'N', E: 'E', S: 'S', W: 'W' },

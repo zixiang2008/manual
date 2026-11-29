@@ -1,6 +1,6 @@
 /* 由 scripts/build-flat-map.mjs 生成，请勿手改。清迈 50km 平面地图共享配置 */
 window.FLAT_MAP_CONFIG = {
-  "version": 1,
+  "version": 2,
   "center": {
     "lng": 98.9853,
     "lat": 18.7883
@@ -18,40 +18,7 @@ window.FLAT_MAP_CONFIG = {
     "north": "N 19.2375°",
     "south": "S 18.3391°"
   },
-  "basemap": {
-    "image": "chiang-mai-basemap.png",
-    "zoom": 11,
-    "tileSize": 256,
-    "originX": 405504,
-    "originY": 233472,
-    "width": 1536,
-    "height": 1536,
-    "frame": {
-      "left": 106.84424295806093,
-      "right": 1488.7389037085813,
-      "top": 113.6879070502182,
-      "bottom": 1495.5999981401837
-    },
-    "corners": [
-      [
-        98.4375,
-        19.31114335506464
-      ],
-      [
-        99.4921875,
-        19.31114335506464
-      ],
-      [
-        99.4921875,
-        18.312810846425442
-      ],
-      [
-        98.4375,
-        18.312810846425442
-      ]
-    ],
-    "attribution": "© OpenStreetMap contributors (ODbL)"
-  },
+  "renderer": "pure-svg",
   "directions": {
     "zh": {
       "N": "北",

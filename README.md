@@ -208,7 +208,7 @@ The map view has been switched from a spherical globe to a **flat, north-up map 
 
 | Design decision | What it means |
 | --- | --- |
-| Base map | Multi-colour OpenStreetMap raster tiles (roads, the Ping River, Doi Suthep, green areas and highways are easy to tell apart), plus a locally stitched zoom-11 mosaic used as a fallback when tiles are slow or unavailable |
+| Base map | Pure browser-generated SVG: roads, the Ping River, Doi Suthep, green areas and districts are drawn locally with no raster tiles or image fallback |
 | Centre and edges | Centred on the old town at `98.9853°E, 18.7883°N`; the north, south, west and east edges are each 50 km away, forming a 100 x 100 km square |
 | Edge coordinates | North `19.2375°`, south `18.3391°`, west `98.5109°`, east `99.4597°`, printed on the four sides |
 | Orientation and scale | A compass marks N / E / S / W and a metric scale bar shows kilometres; direction labels switch with the UI language |
@@ -267,7 +267,7 @@ npm run check:media -- --out docs/media-coverage.json   # photo and opening-hour
 - Four selectable themes, persisted locally, with matching browser theme colour
 - Signed public share links from any place detail view — no login required to open, public information only
 - Full-text search; category, sub-category, tag and 200 m–10 km distance filters
-- List view and an illustrated Chiang Mai guide map (MapLibre + OpenStreetMap raster tiles with a stitched local mosaic fallback), locked to four explicit controls instead of free pan/zoom, snapping to the nearest café on load
+- List view and a pure SVG Chiang Mai guide map with touch pan, pinch zoom, clustering, category filters and nearest-café focus; no map image, video, raster tile or external map request
 - 150-place snapshot across 26 categories; address, hours, phone, website, booking, photos and map links
 - Named users, 4-digit PIN, salted scrypt hashes, signed sessions, login rate limits, audit logs
 - Limited-use, revocable invitation codes

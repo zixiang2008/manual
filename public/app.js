@@ -125,75 +125,13 @@ function filteredItems() { const query = $('#search').value.trim().toLocaleLower
   return list; }
 function pointFeature(item) { const point = displayLocation(item); return { type: 'Feature', geometry: { type: 'Point', coordinates: [Number(point.lng), Number(point.lat)] }, properties: { id: item.id, name: item.name || item.title, category: item.category, color: categoryColor(item.category) } }; }
 function initGlobe() {
-  if (globeMap || !window.maplibregl || !window.FLAT_MAP_CONFIG) return;
-  const FM = window.FLAT_MAP_CONFIG, B = FM.bounds, G = window.GUIDE_CONFIG;
-  const paper = G?.palette?.paper || '#f7f5ec';
-  // 参考图风格：把 OSM 街道底图洗成米白纸感，再叠柔和色块与大号地标
-  const wash = { 'raster-opacity': .84, 'raster-saturation': -.62, 'raster-contrast': -.14, 'raster-brightness-min': .34, 'raster-brightness-max': .98 };
-  const style = {
-    version: 8,
-    sources: {
-      osm: {
-        type: 'raster',
-        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-        tileSize: 256, maxzoom: 19,
-        attribution: '© OpenStreetMap contributors (ODbL)'
-      }
-    },
-    layers: [
-      { id: 'paper', type: 'background', paint: { 'background-color': paper } },
-      { id: 'osm-colour', type: 'raster', source: 'osm', paint: wash }
-    ]
-  };
-  globeMap = new maplibregl.Map({
-    container: 'globe', center: [FM.center.lng, FM.center.lat], zoom: G?.snap?.overviewZoom || 9.4,
-    minZoom: 8.2, maxZoom: 15, pitch: 0, bearing: 0,
-    attributionControl: false, style,
-    // 手机与电脑都不允许自由拖动 / 缩放 / 旋转：镜头只由上方按钮控制
-    dragPan: false, dragRotate: false, scrollZoom: false, touchZoomRotate: false,
-    touchPitch: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
-    pitchWithRotate: false
-  });
-  globeMap.addControl(new maplibregl.ScaleControl({ maxWidth: 130, unit: 'metric' }), 'bottom-left');
-  globeMap.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-  globeMap.on('load', () => {
-    // 本地拼接的 OSM 彩色底图作为兜底：外网瓦片不可用时地图依然是清迈彩色平面图
-    if (FM.basemap?.corners) {
-      globeMap.addSource('local-basemap', { type: 'image', url: '/assets/chiang-mai-basemap.png', coordinates: FM.basemap.corners });
-      globeMap.addLayer({ id: 'local-basemap', type: 'raster', source: 'local-basemap', paint: { ...wash, 'raster-opacity': 1, 'raster-fade-duration': 0 } }, 'osm-colour');
-    }
-    const frame = [[B.west, B.north], [B.east, B.north], [B.east, B.south], [B.west, B.south], [B.west, B.north]];
-    globeMap.addSource('flat-frame', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: frame }, properties: {} } });
-    globeMap.addLayer({ id: 'flat-frame-halo', type: 'line', source: 'flat-frame', paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': .7 } });
-    globeMap.addLayer({ id: 'flat-frame-line', type: 'line', source: 'flat-frame', paint: { 'line-color': '#173f36', 'line-width': 2, 'line-opacity': .6 } });
-
-    const cos = Math.cos(FM.center.lat * Math.PI / 180), ring = [];
-    for (let step = 0; step <= 90; step++) {
-      const a = step / 90 * Math.PI * 2;
-      ring.push([FM.center.lng + FM.halfKm / (111.32 * cos) * Math.cos(a), FM.center.lat + FM.halfKm / 111.32 * Math.sin(a)]);
-    }
-    globeMap.addSource('flat-radius', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: {} } });
-    globeMap.addLayer({ id: 'flat-radius-line', type: 'line', source: 'flat-radius', paint: { 'line-color': '#b8702f', 'line-width': 1.5, 'line-dasharray': [2, 3], 'line-opacity': .5 } });
-
-    globeMap.addSource('flat-centre', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Point', coordinates: [FM.center.lng, FM.center.lat] }, properties: {} } });
-    globeMap.addLayer({ id: 'flat-centre-ring', type: 'circle', source: 'flat-centre', paint: { 'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': '#173f36', 'circle-stroke-width': 2 } });
-
-    globeMap.addSource('places', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    globeMap.addLayer({ id: 'category-zones', type: 'circle', source: 'places', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 6, 11, 13, 15, 26], 'circle-color': ['get', 'color'], 'circle-opacity': 0.06, 'circle-blur': 0.65 } });
-    globeMap.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    globeMap.addSource('radius', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    globeMap.addLayer({ id: 'nearby-radius', type: 'fill', source: 'radius', paint: { 'fill-color': '#2f7d69', 'fill-opacity': 0.08, 'fill-outline-color': '#2f7d69' } });
-    globeMap.addLayer({ id: 'me-halo', type: 'circle', source: 'me', paint: { 'circle-radius': 16, 'circle-color': '#2f7d69', 'circle-opacity': 0.18 } });
-    globeMap.addLayer({ id: 'me-point', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#173f36', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
-    addGuideLayers();
-    syncGuideVisibility();
-    globeMap.on('zoom', syncGuideVisibility);
-    flatMapReadyHook();
-    globeReady = true;
-    render();
-    focusLocations();
-    autoSnapNearestCoffee();
-  });
+  if (globeMap || !window.PureVectorMap || !window.FLAT_MAP_CONFIG) return;
+  globeMap = new window.PureVectorMap('globe', window.FLAT_MAP_CONFIG, window.GUIDE_CONFIG);
+  flatMapReadyHook();
+  globeReady = true;
+  render();
+  focusLocations();
+  autoSnapNearestCoffee();
 }
 
 // ---------- v24 插画导览图层 + 受控自动吸附 ----------
@@ -234,37 +172,7 @@ function guideFocusItems() {
     .sort((a, b) => a.guideDistance - b.guideDistance);
 }
 function addGuideLayers() {
-  const G = GUIDE(); if (!G || !globeMap) return;
-  const zones = window.GUIDE_ZONES;
-  if (zones && !globeMap.getSource('guide-zones')) {
-    globeMap.addSource('guide-zones', { type: 'geojson', data: zones });
-    const guideMinZoom = G.snap?.guideMinZoom || 10.8;
-    globeMap.addLayer({ id: 'guide-zone-fill', type: 'fill', source: 'guide-zones', minzoom: guideMinZoom, paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': ['get', 'opacity'] }, layout: { visibility: 'visible' } }, 'category-zones');
-    globeMap.addLayer({ id: 'guide-zone-line', type: 'line', source: 'guide-zones', minzoom: guideMinZoom, paint: { 'line-color': ['get', 'stroke'], 'line-width': 2, 'line-opacity': ['get', 'strokeOpacity'], 'line-dasharray': [3, 2] } }, 'category-zones');
-  }
-  guideDecor.forEach(marker => marker.remove()); guideDecor = [];
-  const add = (el, at, cls) => {
-    el.className = cls;
-    guideDecor.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(at).addTo(globeMap));
-  };
-  G.zones.filter(z => z.labelAt && guideLabel(z.label)).forEach(z => {
-    const el = document.createElement('div');
-    el.innerHTML = `<span>${esc(guideLabel(z.label))}</span>`;
-    el.style.setProperty('--guide-label-color', z.labelColor || G.palette.red);
-    add(el, z.labelAt, `guide-label guide-label-${z.labelSize || 'large'}`);
-  });
-  G.landmarks.forEach(item => {
-    const el = document.createElement('div');
-    el.innerHTML = `<span>${esc(guideLabel(item.label))}</span>`;
-    el.style.setProperty('--guide-label-color', item.color || G.palette.red);
-    add(el, item.at, `guide-label guide-label-${item.size || 'medium'}${item.vertical ? ' guide-label-vertical' : ''}`);
-  });
-  G.icons.forEach(item => {
-    const el = document.createElement('div');
-    el.textContent = item.glyph;
-    el.style.setProperty('--guide-icon-tone', item.tone || '#4b6a58');
-    add(el, item.at, 'guide-icon');
-  });
+  // Districts, roads, river and landmarks are drawn by the local SVG renderer.
 }
 // 50 km 全图时插画层收起：城区文字在远缩放下会挤成一团
 function syncGuideVisibility() {
@@ -343,7 +251,6 @@ function updateMapEdges() {
 }
 
 function renderOutside() {
-  outsideMarkers.forEach(marker => marker.remove());
   outsideMarkers = [];
   const panel = $('#outsidePanel');
   if (!panel || !data || !window.FLAT_MAP_CONFIG) return;
@@ -363,33 +270,21 @@ function renderOutside() {
     const map = x.maps?.[0];
     return `<button type="button" data-open-place="${esc(x.id)}"><strong>${esc(x.displayName || x.name || x.title)}</strong><small>${esc(ns + ew)} · ${x.km.toFixed(1)} km</small></button>${map ? '' : ''}`;
   }).join('');
-  if (!globeReady) return;
-  list.filter(x => x.location.lat > B.north || x.location.lat < B.south || x.location.lng < B.west || x.location.lng > B.east)
-    .forEach(x => {
-      const lng = Math.max(B.west + .02, Math.min(B.east - .02, x.location.lng));
-      const lat = B.north - .015;
-      const el = document.createElement('div');
-      el.className = 'outside-marker';
-      el.textContent = `▲ ${x.displayName || x.name || x.title} · ${x.km.toFixed(1)} km`;
-      outsideMarkers.push(new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat([lng, lat]).addTo(globeMap));
-    });
 }
 
 function distanceLabel(item) { if (!userLocation || !item.location) return t('distanceHint'); const km = distanceKm(userLocation, item.location); return km < 1 ? t('distanceM', { n: Math.round(km * 1000) }) : t('distanceKm', { n: km.toFixed(1) }); }
 function radiusFeature(center, radiusKm) { const coordinates = []; for (let step = 0; step <= 72; step++) { const angle = step / 72 * Math.PI * 2, latOffset = radiusKm / 111.32 * Math.sin(angle), lngOffset = radiusKm / (111.32 * Math.cos(center.lat * Math.PI / 180)) * Math.cos(angle); coordinates.push([center.lng + lngOffset, center.lat + latOffset]); } return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [coordinates] }, properties: {} }; }
 function focusLocations() { if (!globeReady || !window.FLAT_MAP_CONFIG) return; const FM = window.FLAT_MAP_CONFIG, G = GUIDE(); if (guideMode === 'focus' && guideAnchor) { const zoom = window.innerWidth < 620 ? (G?.snap?.focusZoomMobile || 11.6) : (G?.snap?.focusZoom || 12.2); globeMap.easeTo({ center: [guideAnchor.lng, guideAnchor.lat], zoom, pitch: 0, bearing: 0, duration: 620 }); return; } globeMap.fitBounds([[FM.bounds.west, FM.bounds.south], [FM.bounds.east, FM.bounds.north]], { padding: 14, duration: 0 }); }
 function focusNearby() { if (!globeReady || !userLocation) return; const zoom = nearbyRadiusKm <= .2 ? 15 : nearbyRadiusKm <= .5 ? 14 : nearbyRadiusKm <= .8 ? 13.5 : nearbyRadiusKm <= 1 ? 13 : nearbyRadiusKm <= 3 ? 11.5 : nearbyRadiusKm <= 5 ? 11 : 10; globeMap.easeTo({ center: [userLocation.lng, userLocation.lat], zoom, pitch: 0, duration: 850 }); }
-function showPlacePreview(id, focus = false) { const item = data.items.find(x => x.id === id); if (!item) return; selectedPlaceId = id; document.querySelectorAll('.place-marker').forEach(marker => marker.classList.toggle('selected', marker.dataset.id === id)); const preview = $('#placePreview'), meta = categoryMeta(item.category); preview.hidden = false; $('#globeStage').classList.add('has-preview'); preview.innerHTML = `<span class="preview-category" style="--category-color:${categoryColor(item.category)}">${meta.icon} ${esc(meta.short)} · ${esc(item.category)}</span><h3>${esc(item.name || item.title)}</h3><p>${esc(item.hint && item.hint !== item.name ? item.hint : t('fullGuide'))}</p><div><strong>${esc(distanceLabel(item))}</strong><button type="button" data-open-place="${esc(item.id)}">${esc(t('openNow'))}</button></div>`; preview.dataset.openPlace = item.id; }
-function renderMarkers(items) { globeMarkers.forEach(marker => marker.remove()); globeMarkers = []; if (!globeReady) return; items.forEach(item => { const meta = categoryMeta(item.category), point = displayLocation(item), element = document.createElement('button'); element.type = 'button'; element.className = 'place-marker guide-pin'; element.dataset.id = item.id; element.style.setProperty('--marker-color', categoryColor(item.category)); element.setAttribute('aria-label', `${meta.short}，${item.name || item.title}`); element.innerHTML = `<span class="pin-glyph">${meta.icon}</span><span class="pin-name">${esc(item.name || item.title)}</span>`; element.onclick = event => { event.stopPropagation(); showPlacePreview(item.id); }; const marker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([point.lng, point.lat]).addTo(globeMap); globeMarkers.push(marker); }); }
+function showPlacePreview(id, focus = false) { const item = data.items.find(x => x.id === id); if (!item) return; selectedPlaceId = id; window.__selectedMapPlace = id; globeMap?.renderPlaces?.(); const preview = $('#placePreview'), meta = categoryMeta(item.category); preview.hidden = false; $('#globeStage').classList.add('has-preview'); preview.innerHTML = `<span class="preview-category" style="--category-color:${categoryColor(item.category)}">${meta.icon} ${esc(meta.short)} · ${esc(item.category)}</span><h3>${esc(item.name || item.title)}</h3><p>${esc(item.hint && item.hint !== item.name ? item.hint : t('fullGuide'))}</p><div><strong>${esc(distanceLabel(item))}</strong><button type="button" data-open-place="${esc(item.id)}">${esc(t('openNow'))}</button></div>`; preview.dataset.openPlace = item.id; }
+function renderMarkers(items) { if (!globeReady) return; globeMap.setPlaces(items.map(item => ({ ...item, location: displayLocation(item), color: categoryColor(item.category), icon: categoryMeta(item.category).icon })), id => showPlacePreview(id)); }
 function scheduleAutoTour() { clearInterval(autoTourTimer); clearTimeout(autoTourDelay); }
 function renderGlobe(list) {
   $('#globe')?.classList.toggle('is-focused', guideMode === 'focus');
   const located = list.filter(x => Number.isFinite(Number(x.location?.lat)) && Number.isFinite(Number(x.location?.lng))), unlocated = list.filter(x => !x.location?.lat || !x.location?.lng);
   $('#mappedCount').textContent = located.length; $('#unmappedCount').textContent = unlocated.length;
-  if (globeReady) globeMap.getSource('places').setData({ type: 'FeatureCollection', features: located.map(pointFeature) });
   if (globeReady) renderMarkers(located);
-  if (globeReady) globeMap.getSource('me').setData({ type: 'FeatureCollection', features: userLocation ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [userLocation.lng, userLocation.lat] }, properties: {} }] : [] });
-  if (globeReady) globeMap.getSource('radius').setData({ type: 'FeatureCollection', features: nearbyMode && userLocation ? [radiusFeature(userLocation, nearbyRadiusKm)] : [] });
+  if (globeReady) globeMap.setUser(userLocation, nearbyMode ? nearbyRadiusKm : 0);
   const shownCategories = [...new Set(located.map(x => x.category))];
   $('#globeLegend').innerHTML = shownCategories.map(category => { const meta = categoryMeta(category), selected = category === active; return `<button type="button" data-legend-cat="${esc(category)}" class="${selected ? 'active' : ''}" title="${selected ? '再点一次取消筛选' : `只看${meta.short}`}"><i style="--category-color:${categoryColor(category)}">${meta.icon}</i>${esc(meta.short)}${selected ? '<b>×</b>' : ''}</button>`; }).join('');
   $('#unlocatedPanel').hidden = !unlocated.length; $('#unlocatedList').innerHTML = unlocated.slice(0, 40).map(item => `<button type="button" data-open-place="${esc(item.id)}">${esc(item.name || item.title)}<small>${esc(item.category)}</small></button>`).join('');
@@ -398,8 +293,8 @@ function renderGlobe(list) {
 }
 function tagChips(item) { return `<div class="tag-chips">${(item.tags?.length ? item.tags : [categoryMeta(item.category).short]).slice(0, 2).map(tag => `<span>${esc(tag)}</span>`).join('')}</div>`; }
 function renderList(list) { const canEdit = !!(currentUser?.admin || currentUser?.coAdmin); $('#cards').innerHTML = list.map(item => `<article class="card" data-open-place="${esc(item.id)}" tabindex="0">${item.cover ? `<img data-place-image class="card-cover" src="${esc(item.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}<div class="card-body">${tagChips(item)}<h2>${esc(item.displayName || item.name || item.title)}</h2>${item.community ? `<small class="contributor-line">${esc(item.contributor?.name ? t('sharedBy', { name: item.contributor.name }) : t('friendShared'))}</small>` : ''}<p>${esc(item.memoryKeyword || (item.hint && item.hint !== item.name ? item.hint : item.description) || t('fullGuide'))}</p><div class="meta"><span>${esc(distanceLabel(item))}</span>${canEdit ? `<button type="button" class="card-edit-button" data-edit-place="${esc(item.id)}" title="${esc(t('editPlace'))}">✎ ${esc(t('editPlace'))}</button>` : `<span>${esc(t('viewDetail'))}</span>`}</div></div></article>`).join(''); }
-function setView(mode) { viewMode = mode === 'list' ? 'list' : 'globe'; localStorage.setItem('cm-view-mode', viewMode); $('#globeView').hidden = viewMode !== 'globe'; $('#listView').hidden = viewMode !== 'list'; document.querySelectorAll('[data-view]').forEach(button => { const selected = button.dataset.view === viewMode; button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected)); }); if (viewMode === 'globe') setTimeout(() => globeMap?.resize(), 40); else { clearInterval(autoTourTimer); clearTimeout(autoTourDelay); } }
-function render() { const list = filteredItems(); $('#count').textContent = list.length; renderGlobe(list); renderList(list); setView(viewMode); scheduleAutoTour(); updateGuideNote(); $('#empty').hidden = !!list.length; }
+function setView(mode) { viewMode = mode === 'list' ? 'list' : 'globe'; localStorage.setItem('cm-view-mode', viewMode); $('#globeView').hidden = viewMode !== 'globe'; $('#listView').hidden = viewMode !== 'list'; document.querySelectorAll('[data-view]').forEach(button => { const selected = button.dataset.view === viewMode; button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected)); }); if (viewMode === 'globe') { $('#cards').replaceChildren(); setTimeout(() => globeMap?.resize(), 40); } else { renderList(filteredItems()); clearInterval(autoTourTimer); clearTimeout(autoTourDelay); } }
+function render() { const list = filteredItems(); $('#count').textContent = list.length; renderGlobe(list); if (viewMode === 'list') renderList(list); else $('#cards').replaceChildren(); setView(viewMode); scheduleAutoTour(); updateGuideNote(); $('#empty').hidden = !!list.length; }
 document.querySelector('.view-switch').onclick = event => { const button = event.target.closest('[data-view]'); if (button) setView(button.dataset.view); };
 $('#recenterGlobe').onclick = () => { const button = $('#recenterGlobe'); button.classList.remove('rebounding'); void button.offsetWidth; button.classList.add('rebounding'); setTimeout(() => button.classList.remove('rebounding'), 900); if (guideMode === 'focus') { guideMode = 'overview'; guideAnchor = null; guideCategory = ''; $('#nearbyCategory').value = ''; render(); } focusLocations(); };
 $('#backToList').onclick = () => leaveFocus(true);
@@ -482,7 +377,7 @@ $('#adminButton').onclick = openAdmin; $('#closeAdmin').onclick = () => $('#admi
 
 document.addEventListener('error', event => { const image = event.target; if (!(image instanceof HTMLImageElement) || !image.matches('[data-place-image]') || image.dataset.failed) return; image.dataset.failed = 'true'; const figure = image.closest('figure'); if (figure) { figure.classList.add('image-failed'); image.remove(); if (!figure.querySelector('.image-fallback')) figure.insertAdjacentHTML('afterbegin', `<div class="image-fallback" role="img" aria-label="${esc(t('imageUnavailable'))}"><span>□</span><small>${esc(t('imageUnavailable'))}</small></div>`); } else image.remove(); }, true);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=31');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=32');
 applyTheme(theme);
 applyLanguage();
 boot();

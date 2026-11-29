@@ -63,7 +63,7 @@ dialog{width:min(calc(100% - 20px),720px);max-height:90vh;border:0;border-radius
 .globe-stage:not(:fullscreen):not(.pseudo-fullscreen) .globe,
 .globe-stage:fullscreen .globe,
 .globe-stage.pseudo-fullscreen .globe {
-  background: #eaf1e6 url('/assets/chiang-mai-basemap.png') center / cover no-repeat !important;
+  background: #eaf1e6 !important;
   border: 3px solid #173f36;
   border-radius: 14px !important;
   aspect-ratio: auto !important;
@@ -184,7 +184,7 @@ dialog{width:min(calc(100% - 20px),720px);max-height:90vh;border:0;border-radius
 .globe-stage:not(:fullscreen):not(.pseudo-fullscreen) .globe,
 .globe-stage:fullscreen .globe,
 .globe-stage.pseudo-fullscreen .globe {
-  background: #f7f5ec url('/assets/chiang-mai-basemap.png') center / cover no-repeat !important;
+  background: #f7f5ec !important;
   border: 3px solid #e7dcc0 !important;
 }
 .map-edges .edge { background: rgba(255,253,247,.82) !important; border-color: rgba(23,63,54,.18) !important; color: #4a6158 !important; font-weight: 700; }
@@ -334,7 +334,31 @@ dialog{background:var(--surface);color:var(--ink)}
 .globe-stage:fullscreen .globe-shell,
 .globe-stage.pseudo-fullscreen .globe-shell{background:var(--map-shell)!important}
 .globe,.globe-stage:not(:fullscreen):not(.pseudo-fullscreen) .globe,
-.globe-stage:fullscreen .globe,.globe-stage.pseudo-fullscreen .globe{background:var(--map-bg) url('/assets/chiang-mai-basemap.png') center/cover no-repeat!important;border-color:var(--map-border)!important}
+.globe-stage:fullscreen .globe,.globe-stage.pseudo-fullscreen .globe{background:var(--map-bg)!important;border-color:var(--map-border)!important}
+
+/* v32 pure-code vector map: SVG only, with no image/video/raster assets. */
+.globe,.globe-stage:fullscreen .globe,.globe-stage.pseudo-fullscreen .globe{background:var(--map-bg,#f4f0df)!important;touch-action:none;user-select:none;-webkit-user-select:none}
+.pure-vector-map{position:relative;overflow:hidden;cursor:grab;isolation:isolate}
+.pure-vector-map:active{cursor:grabbing}
+.pure-vector-map svg{display:block;width:100%;height:100%;color:var(--ink);touch-action:none;outline:none}
+.vector-paper{fill:var(--map-bg,#f4f0df)}
+.vector-grid{color:var(--map-ink,#173f36)}
+.vector-mountain{fill:var(--map-mountain,#b9cfae);opacity:.88}
+.vector-green{fill:var(--map-green,#d5dfb2);opacity:.72}
+.vector-river{fill:none;stroke:var(--map-water,#75b8c7);stroke-width:13;stroke-linecap:round;opacity:.92}
+.vector-road{fill:none;stroke:var(--map-road,#fffdf5);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 1px rgba(73,58,36,.28))}
+.vector-road.major{stroke-width:10;stroke:var(--map-road-major,#e6bb78)}
+.vector-old-city{fill:rgba(255,249,229,.55);stroke:#a2673b;stroke-width:4;stroke-dasharray:9 5}
+.vector-radius{fill:none;stroke:#b8702f;stroke-width:2;stroke-dasharray:8 10;opacity:.55}
+.vector-centre{fill:#fff;stroke:#173f36;stroke-width:3}
+.vector-label{font:700 18px Georgia,"Noto Serif SC",serif;fill:#365a4d;paint-order:stroke;stroke:#fffdf0;stroke-width:5;stroke-linejoin:round}
+.vector-label.mountain{font-size:20px;fill:#456244;transform:rotate(-11deg);transform-origin:150px 390px}.vector-label.river{font-size:16px;fill:#287b8d;transform:rotate(82deg);transform-origin:605px 570px}.vector-label.district{font-size:17px}
+.pure-vector-map.is-overview .vector-label{font-size:24px}.pure-vector-map.is-overview .vector-label.river{font-size:20px}
+.vector-cluster,.vector-pin{cursor:pointer;outline:none}.vector-cluster circle{fill:#173f36;stroke:#fff;stroke-width:4}.vector-cluster text{fill:#fff;font:800 14px system-ui,sans-serif;pointer-events:none}
+.vector-pin circle{fill:color-mix(in srgb,var(--marker-color) 25%,#fff);stroke:var(--marker-color);stroke-width:3}.vector-pin text{pointer-events:none}.vector-pin-icon{font:13px system-ui,sans-serif}.vector-pin-name{font:800 12px system-ui,sans-serif;fill:#203a31;paint-order:stroke;stroke:#fffdf7;stroke-width:4;stroke-linejoin:round}.vector-pin.selected circle,.vector-pin:focus circle{stroke-width:6;filter:drop-shadow(0 3px 5px rgba(0,0,0,.3))}
+.vector-nearby-radius{fill:#2f7d69;fill-opacity:.1;stroke:#2f7d69;stroke-width:2}.vector-user-halo{fill:#2f7d69;opacity:.2}.vector-user-dot{fill:#173f36;stroke:#fff;stroke-width:3}
+@media(max-width:620px){.globe{min-height:62vh}.vector-pin-name{font-size:13px}.map-compass{transform:scale(.88);transform-origin:bottom right}.globe-heading>p{max-width:42vw}.pure-vector-map svg{min-height:100%}}
+@media(prefers-reduced-motion:reduce){.pure-vector-map *{transition:none!important}}
 .globe-heading>div,.globe-legend,.place-preview,.place-marker,.marker-label,.globe-actions button{background:var(--overlay);color:var(--ink);border-color:var(--line)}
 .globe-heading>p,.recenter-globe,.exit-fullscreen{background:var(--green);color:var(--surface)}
 .marker-label small{color:var(--ink-soft)}
