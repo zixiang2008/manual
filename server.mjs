@@ -45,7 +45,20 @@ function shareToken(placeId) { const p = Buffer.from(JSON.stringify({ id: placeI
 function verifyShareToken(token) { try { const [p, s] = String(token || '').split('.'); if (!p || !s) return null; const expected = Buffer.from(sign(`share:${p}`)), actual = Buffer.from(s); if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null; const d = JSON.parse(Buffer.from(p, 'base64url')); return d.v === 1 && typeof d.id === 'string' && d.id.length <= 64 ? d.id : null; } catch { return null; } }
 function escHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function safeHttpUrl(value) { try { const u = new URL(String(value)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : ''; } catch { return ''; } }
-function allPlaces() { const guide = readJson(path.join(root, 'data', 'places.json'), { items: [] }), community = readJson(contributionsPath, []).filter(x => x.status !== 'removed').map(contributionItem), overrides = readJson(placeOverridesPath, {}); return [...community, ...guide.items].map(item => applyPlaceOverride(item, overrides[item.id])); }
+function allPlaces() {
+  const guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
+  const snapshots = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items || {};
+  const community = readJson(contributionsPath, []).filter(row => row.status !== 'removed').map(contributionItem);
+  const overrides = readJson(placeOverridesPath, {});
+  return [...community, ...guide.items].map(item => {
+    const place = applyPlaceOverride(item, overrides[item.id]);
+    if (place.maps?.length || place.community || place.suppressMap) return place;
+    const snapshot = snapshots[item.id];
+    const url = snapshot && !snapshot.unavailable && !snapshot.error && normalizeMapsUrl(snapshot.googleMapsUrl);
+    if (!url || !url.startsWith('https://') || !new URL(url).pathname.startsWith('/maps/place/')) return place;
+    return { ...place, maps: [url] };
+  });
+}
 /* Whitelist for public share: NEVER expose blocks, tags, memoryKeyword, description, contributor or notes. */
 function sharePublicPlace(item) { const cache = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id] || {}, c = item.contact || {}; const name = item.displayName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
 function sharePageHtml(place, token, origin) {
@@ -233,7 +246,7 @@ const server = http.createServer(async (req, res) => { try {
     const item = existingRow ? contributionItem(existingRow) : existingGuide;
     return json(res, 200, { duplicate: true, item: { id: item.id, displayName: item.displayName || item.name || item.title, category: item.category || '', community: !!existingRow, maps: item.maps || [] }, reason: existingRow ? '已经由朋友分享过' : '手册中已有这个地点' });
   }
-  if (req.method === 'GET' && u.pathname === '/api/places') { const s = requireAuth(req, res); if (!s) return; const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] }), community = readJson(contributionsPath, []).filter(x => x.status !== 'removed').map(contributionItem), overrides = readJson(placeOverridesPath, {}); data.items = [...community, ...data.items].map(item => applyPlaceOverride(item, overrides[item.id])); data.categories = [...new Set([...data.items.map(x => x.category), ...data.categories].filter(Boolean))]; if (s.account.status === 'restricted') data.items = data.items.map(x => ({ ...x, maps: [], links: [], restricted: true })); return json(res, 200, data); }
+  if (req.method === 'GET' && u.pathname === '/api/places') { const s = requireAuth(req, res); if (!s) return; const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] }); data.items = allPlaces(); data.categories = [...new Set([...data.items.map(x => x.category), ...data.categories].filter(Boolean))]; if (s.account.status === 'restricted') data.items = data.items.map(x => ({ ...x, maps: [], links: [], restricted: true })); return json(res, 200, data); }
   if (req.method === 'POST' && u.pathname === '/api/contributions') {
     const s = requireAuth(req, res); if (!s) return;
     if (s.account.status === 'restricted') return json(res, 403, { error: '受限账户暂时不能分享地点' });
