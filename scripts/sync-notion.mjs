@@ -68,7 +68,7 @@ async function collectBlocks(blocks, pageKey, result, depth = 0) {
     const value = blockValue(block), text = cleanText(blockText(block));
     if (block.type === 'image') {
       const remote = value.type === 'file' ? value.file?.url : value.external?.url;
-      if (remote) { const src = await saveImage(remote, `${pageKey}-${block.id.replaceAll('-', '').slice(0, 12)}`); if (src) { result.images.push({ src, caption: cleanText(rich(value.caption)), alt: cleanText(rich(value.caption)) || '地点照片' }); result.blocks.push({ type: 'image', src, caption: cleanText(rich(value.caption)) }); } }
+      if (remote) { const src = await saveImage(remote, `${pageKey}-${block.id.replaceAll('-', '')}`); if (src) { result.images.push({ src, caption: cleanText(rich(value.caption)), alt: cleanText(rich(value.caption)) || '地点照片' }); result.blocks.push({ type: 'image', src, caption: cleanText(rich(value.caption)) }); } }
     } else if (block.type === 'bookmark' || block.type === 'embed' || block.type === 'video' || block.type === 'file' || block.type === 'pdf') {
       const url = value.url || value.external?.url || value.file?.url;
       if (url) { result.links.push({ text: text || value.caption?.[0]?.plain_text || '相关链接', url }); result.blocks.push({ type: semanticType(block), text: text || '相关链接', url, depth }); }
