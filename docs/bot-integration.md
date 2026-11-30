@@ -1,4 +1,4 @@
-# MausBot / 外部工具对接说明（v28+）
+# Bot / 外部工具对接说明
 
 适用线上地址：`https://cm.caishen.today`（兼容域名 `https://cm.caishen2049.us`）。
 对接目标是让 MausBot（或 Hermes Skill、小红书转收藏脚本）把解析出的地点直接写入手册的 NAS 标准库，写入后可在手册中搜索、打开、编辑。
@@ -9,12 +9,12 @@
 
 **推荐：管理后台设置（无需重启服务）**
 
-1. 用管理员账号登录手册网页。
-2. 打开管理后台 →「Bot 自动导入」区块。
-3. 点击「生成/轮换令牌」，系统生成 48 位随机令牌；也可手动填入 8–128 个字符的自定义令牌。
-4. 复制页面上的**完整令牌**，交给 Bot 配置。页面只显示掩码，完整令牌仅在后台可见。
+1. 登录后打开「管理后台 → Bot 接入」。
+2. 填写主机备注，点击「新建」。系统为该主机生成独立的随机令牌。
+3. 点击「复制全部」即可取得公网、备用公网、内网接入方式、令牌、API 和请求示例。
+4. 可修改备注，或停用单个主机的接入。改备注不会轮换令牌，停用会立即拒绝该令牌的后续请求。
 
-备用方式：在 NAS 的 `/volume2/docker/chiang-mai-life/.env` 写入 `IMPORT_TOKEN=<随机数>` 并重启容器。后台令牌优先级高于环境变量；停用后台令牌后会自动回退到环境变量。
+旧接入继续支持新增与自检，停用旧接入会同时阻止回退到环境变量令牌。需要查询、编辑或全局名称维护的主机应新建独立接入。
 
 **令牌只放在 Bot 服务端**，不要写进前端、网页链接或公开仓库。
 
@@ -27,6 +27,12 @@
 | 添加地点（主端点） | `POST /api/bot/places` | Bearer token 或 X-Bot-Token |
 | 添加地点（兼容旧端点） | `POST /api/import/place` | 同上，建议新接入使用主端点 |
 | 自检 | `GET /api/bot/status` | 同上 |
+| 查询地点 | `GET /api/bot/places?q=关键词` | 新建的独立令牌 |
+| 修改地点 | `PATCH /api/bot/places/:id` | 新建的独立令牌 |
+| 读取或修改全局命名 | `GET / POST /api/bot/name-prefixes` | 新建的独立令牌 |
+| 修复历史投稿 | `POST /api/bot/contributions/repair` | 新建的独立令牌 |
+
+修改地点支持部分更新，可传 `displayName`、`memoryKeyword`、`category`、`description`、`tags`、`phone`、`website`、`mapsUrl`、`openingHours` 和 `photos`。Bot 令牌面向手册内容维护，用户权限、邀请码和 Bot 凭据由网页登录管理。
 
 鉴权_header 二选一：
 
@@ -40,10 +46,10 @@ X-Bot-Token: <token>
 自检成功示例：
 
 ```json
-{ "ok": true, "endpoint": "/api/bot/places", "source": "runtime", "tokenMasked": "a1b2…wxyz" }
+{ "ok": true, "endpoint": "/api/bot/places", "source": "managed", "scopes": ["read", "create", "update"] }
 ```
 
-`source` 为 `runtime`（后台设置）、`env`（环境变量）或 `none`（未配置）。
+`source` 为 `managed`（独立接入）、`runtime`（旧后台令牌）或 `env`（旧环境变量令牌）。
 
 ---
 

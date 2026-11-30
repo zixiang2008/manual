@@ -94,11 +94,48 @@ function placeNameFromMapsUrl(value) { try { const url = new URL(value), decoded
 function mapsUrlCoordinates(value) { try { const match = new URL(value).pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/); if (!match) return null; const lat = Number(match[1]), lng = Number(match[2]); return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null; } catch { return null; } }
 async function resolveMapsPlaceName(mapsUrl, fallback = '') { const direct = placeNameFromMapsUrl(mapsUrl); if (direct) return direct; try { const response = await fetch(mapsUrl, { redirect: 'follow', signal: AbortSignal.timeout(6000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ChiangMaiLifeBot/1.0)' } }); return placeNameFromMapsUrl(response.url || mapsUrl) || fallback; } catch { return fallback; } }
 function botSettings() { return readJson(botSettingsPath, { token: '', source: 'none', createdAt: null, updatedAt: null, lastImportAt: null }); }
-function botToken() { return String(botSettings().token || importToken || '').trim(); }
-function botTokenSource() { return botSettings().token ? 'runtime' : importToken ? 'env' : 'none'; }
+function botToken() { const settings = botSettings(); return String(settings.token || (!settings.legacyDisabled && importToken) || '').trim(); }
+function botTokenSource() { return botSettings().token ? 'runtime' : botToken() ? 'env' : 'none'; }
 function maskToken(value) { const text = String(value || ''); return text.length <= 8 ? (text ? '••••' : '') : `${text.slice(0, 4)}…${text.slice(-4)}`; }
 function tokenEqual(a, b) { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && x.length > 0 && timingSafeEqual(x, y); }
-function requireBotToken(req, res) { const configured = botToken(), supplied = (String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i) || [])[1] || String(req.headers['x-bot-token'] || '').trim(); if (!configured || !tokenEqual(configured, supplied)) { json(res, 401, { error: 'Bot 令牌无效或未配置' }); return false; } return true; }
+function requireBotToken(req, res, managedOnly = false) {
+  const supplied = (String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i) || [])[1] || String(req.headers['x-bot-token'] || '').trim();
+  const client = (botSettings().clients || []).find(row => row.active && tokenEqual(decryptCode(row.secret), supplied));
+  if (client) return { id: client.id, label: client.label };
+  if (!managedOnly && tokenEqual(botToken(), supplied)) return { id: 'legacy', label: '旧 Bot' };
+  json(res, 401, { error: 'Bot 令牌无效、已停用或权限不足' });
+  return null;
+}
+function publicBotClient({ id, label, active }) { return { id, label, active }; }
+function requireMaintenanceActor(req, res, pathname) {
+  if (!pathname.startsWith('/api/bot/')) return requireAuth(req, res, true);
+  const client = requireBotToken(req, res, true);
+  return client && { u: `bot:${client.id}` };
+}
+function botClients() {
+  const rows = (botSettings().clients || []).map(publicBotClient);
+  if (botToken()) rows.unshift({ id: 'legacy', label: botSettings().legacyLabel || '旧 Bot 接入', active: true });
+  return rows;
+}
+function botBundle(token, label, legacy) {
+  const paths = ['GET /api/bot/status', 'POST /api/bot/places — 新增；重复返回 409 和原地点'];
+  if (!legacy) paths.push('GET /api/bot/places?q=店名 — 查询', 'PATCH /api/bot/places/:id — 按 ID 修改地点资料', 'GET / POST /api/bot/name-prefixes — 读取或修改全局命名', 'POST /api/bot/contributions/repair — 修复历史投稿');
+  return [
+    `主机备注：${label}`,
+    '公网：https://cm.caishen.today',
+    '备用公网：https://cm.caishen2049.us',
+    '内网（NAS 本机）：http://127.0.0.1:3010',
+    '其他内网主机：在该主机运行 ssh -N -L 3010:127.0.0.1:3010 caishen@192.168.8.253，然后使用 http://127.0.0.1:3010。需已有 NAS SSH 权限。',
+    `Authorization: Bearer ${token}`,
+    'Content-Type: application/json',
+    ...paths,
+    '新增 JSON 示例：{"mapsUrl":"https://maps.app.goo.gl/实际短链","placeName":"实际店名","title":"实际店名","category":"咖啡"}',
+    '新增必填 mapsUrl 及 title/description 至少一项。可选：placeName、category、address、reasonTag、photos、sourceUrl、externalId。重复地点使用 409 返回的原地点 ID 继续修改。',
+    ...(!legacy ? ['修改 JSON 示例：{"phone":"+66 ...","openingHours":["周一至周五 09:00–18:00"]}', '可修改：displayName、memoryKeyword、category、description、tags、phone、website、mapsUrl、openingHours、photos。未提供的字段保持原值。'] : []),
+    ...(!legacy ? ['全局命名 JSON 示例：{"prefixes":["朋友推荐"],"nameOne":"","nameTwo":""}；修复历史投稿无需正文。'] : []),
+    '将令牌保存在 Bot 主机的密钥配置中。'
+  ].join('\n');
+}
 function botOverview() { const settings = botSettings(), configured = botToken(); const rows = readJson(contributionsPath, []).filter(x => x.imported || x.provider === 'bot').slice(-20).reverse().map(x => ({ id: `community-${x.id}`, placeName: x.placeName, reasonTag: x.reasonTag, category: x.category, createdAt: x.createdAt, sourceUrl: x.sourceUrl || '', externalId: x.externalId || '' })); return { configured: !!configured, source: botTokenSource(), token: configured, tokenMasked: maskToken(configured), endpoint: '/api/bot/places', legacyEndpoint: '/api/import/place', statusEndpoint: '/api/bot/status', authHeaders: ['Authorization: Bearer <token>', 'X-Bot-Token: <token>'], requiredFields: ['mapsUrl', 'title 或 description'], optionalFields: ['placeName', 'address', 'reasonTag', 'category', 'photos', 'sourceUrl', 'externalId'], duplicatePolicy: '同一 mapsUrl 或 externalId 返回 409 并附带已存在地点', createdAt: settings.createdAt || null, updatedAt: settings.updatedAt || null, lastImportAt: settings.lastImportAt || null, recentImports: rows }; }
 // 名称前缀（后台可配 1–3 个；最多 3 个，每个最多 8 字），遵循「短标签 // 店名 // 细分类别」约定。
 function namePrefixes() { const data = readJson(namePrefixesPath, { prefixes: [], nameOne: '', nameTwo: '' }); const list = Array.isArray(data.prefixes) ? data.prefixes : []; return [...new Set(list.map(x => String(x).trim().slice(0, 8)).filter(Boolean))].slice(0, 3); }
@@ -152,6 +189,7 @@ function needsNameRepair(row) {
 // 修复历史记录：补齐真实店名、坐标、地址，并写回标准库。limit=0 表示不限制（自动全量补齐）。
 async function repairContributions(limit = 0) {
   const rows = readJson(contributionsPath, []), active = rows.filter(x => x.status !== 'removed'), now = new Date().toISOString();
+  const original = new Map(active.map(row => [row.id, JSON.stringify(row)]));
   let repaired = 0, resolved = 0, unresolved = 0, remaining = limit;
   for (const row of active) {
     const shouldResolve = needsNameRepair(row) && (limit === 0 || remaining > 0);
@@ -167,8 +205,17 @@ async function repairContributions(limit = 0) {
     if (!row.address) { const match = String(row.description || '').match(/地址：([^\n]+)/); if (match) row.address = match[1].trim().slice(0, 240); }
     row.repairedAt = now; repaired++;
   }
-  writeJson(contributionsPath, rows);
-  return { total: active.length, repaired, resolved, unresolved, pending: active.filter(x => needsNameRepair(x)).length, at: now };
+  const updates = new Map(active.map(row => [row.id, row]));
+  const latest = readJson(contributionsPath, []);
+  let skippedConcurrent = 0;
+  const merged = latest.map(row => {
+    if (!updates.has(row.id)) return row;
+    if (JSON.stringify(row) === original.get(row.id)) return updates.get(row.id);
+    skippedConcurrent++;
+    return row;
+  });
+  if (repaired > skippedConcurrent) writeJson(contributionsPath, merged);
+  return { total: active.length, repaired: repaired - skippedConcurrent, resolved, unresolved, skippedConcurrent, pending: merged.filter(row => row.status !== 'removed' && needsNameRepair(row)).length, at: now };
 }
 // 启动时自动全量补齐历史记录（不阻塞服务启动，异步执行）。
 function scheduleAutoRepair() {
@@ -189,6 +236,7 @@ async function importBotPlace(req, res, b) {
   const photos = (Array.isArray(b.photos) ? b.photos : []).map(x => safeHttpUrl(x)).filter(Boolean).slice(0, 6);
   if (!mapsUrl) return json(res, 400, { error: '请提供有效的 Google 地图链接（mapsUrl）' });
   if (!rawTitle && !rawDesc) return json(res, 400, { error: '请提供文案标题或描述（title / description）' });
+  const placeName = String(b.placeName || rawTitle || await resolveMapsPlaceName(mapsUrl, '') || reasonTag).slice(0, 120);
   const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
   const byExternal = externalId ? rows.find(x => x.status !== 'removed' && x.externalId === externalId) : null;
   const byMaps = rows.find(x => x.status !== 'removed' && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
@@ -197,7 +245,7 @@ async function importBotPlace(req, res, b) {
     audit('bot_import_duplicate', req, { externalId, mapsUrl });
     return json(res, 409, { error: '这个地点已经收藏，不会重复导入', item: byExternal || byMaps ? contributionItem(byExternal || byMaps) : inGuide });
   }
-  const id = randomBytes(8).toString('hex'), now = new Date().toISOString(), placeName = String(b.placeName || rawTitle || await resolveMapsPlaceName(mapsUrl, '') || reasonTag).slice(0, 120);
+  const id = randomBytes(8).toString('hex'), now = new Date().toISOString();
   const description = [rawDesc || rawTitle, address ? `地址：${address}` : '', sourceUrl ? `原文：${sourceUrl}` : ''].filter(Boolean).join('\n\n');
   const row = { id, mapsUrl, placeName, address, location: mapsUrlCoordinates(mapsUrl), reasonTag, category, description, showSharer: false, sharerId: 'bot', sharerName: 'MausBot 自动导入', photos, sourceUrl, externalId, status: 'active', createdAt: now, imported: true, provider: 'bot', botName: String(b.botName || 'MausBot').slice(0, 60) };
   rows.push(row); writeJson(contributionsPath, rows);
@@ -205,7 +253,7 @@ async function importBotPlace(req, res, b) {
   audit('bot_place_added', req, { contributionId: id, externalId, category, source: !!sourceUrl });
   return json(res, 201, { ok: true, duplicate: false, importId: `community-${id}`, item: contributionItem(row) });
 }
-function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || []; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: photos.length ? photos[0] : item.cover, images: photos.length ? photos.slice(1).map(src => ({ src, caption: '社区维护照片' })) : item.images, contact: { ...(item.contact || {}), phone: override.phone || null, website: override.website || null, openingHours: override.openingHours || [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
+function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || []; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: photos.length ? photos[0] : item.cover, images: photos.length ? photos.slice(1).map(src => ({ src, caption: '社区维护照片' })) : item.images, contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
 function saveContributionPhotos(photos, id) { return (Array.isArray(photos) ? photos : []).slice(0, 3).map((value, index) => { const match = String(value || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/); if (!match) throw new Error('照片格式仅支持 JPG、PNG 或 WebP'); const buffer = Buffer.from(match[2], 'base64'); if (!buffer.length || buffer.length > 2.5 * 1024 * 1024) throw new Error('每张照片需小于 2.5MB'); const ext = match[1] === 'jpeg' ? 'jpg' : match[1], filename = `${id}-${index + 1}.${ext}`; fs.writeFileSync(path.join(communityMediaDir, filename), buffer, { mode: 0o600 }); return `/media/community/${filename}`; }); }
 function serve(res, pathname) { let f = pathname === '/' ? 'index.html' : pathname.slice(1); if (f.includes('..')) return false; const full = path.join(root, 'public', f); if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) return false; const ext = path.extname(full).toLowerCase(); const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }; res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream', 'cache-control': f === 'sw.js' || ext === '.html' ? 'no-cache' : 'public,max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" }); fs.createReadStream(full).pipe(res); return true; }
 
@@ -270,30 +318,52 @@ const server = http.createServer(async (req, res) => { try {
   // token 优先取管理后台设置的 runtime token，其次取环境变量 IMPORT_TOKEN。
   // 安全底线：Google 地图域名白名单、http(s) 图片白名单、请求体限制、审计。
   if (req.method === 'POST' && (u.pathname === '/api/bot/places' || u.pathname === '/api/import/place')) {
-    if (!requireBotToken(req, res)) return;
+    const client = requireBotToken(req, res); if (!client) return;
     const b = await readBody(req, 2 * 1024 * 1024);
-    return importBotPlace(req, res, b);
+    return importBotPlace(req, res, client.id === 'legacy' ? b : { ...b, botName: client.label });
   }
   if (req.method === 'GET' && u.pathname === '/api/bot/status') {
-    if (!requireBotToken(req, res)) return;
-    return json(res, 200, { ok: true, endpoint: '/api/bot/places', source: botTokenSource(), tokenMasked: maskToken(botToken()) });
+    const client = requireBotToken(req, res); if (!client) return;
+    return json(res, 200, { ok: true, endpoint: '/api/bot/places', source: client.id === 'legacy' ? botTokenSource() : 'managed', scopes: client.id === 'legacy' ? ['create'] : ['read', 'create', 'update'] });
   }
-  const editPlaceMatch = u.pathname.match(/^\/api\/places\/([^/]+)$/);
+  if (req.method === 'GET' && u.pathname === '/api/bot/places') {
+    if (!requireBotToken(req, res, true)) return;
+    const query = String(u.searchParams.get('q') || '').trim().toLowerCase();
+    const items = allPlaces().filter(item => !query || [item.id, item.name, item.displayName, item.searchText].some(value => String(value || '').toLowerCase().includes(query)));
+    return json(res, 200, { items });
+  }
+  const botEditMatch = u.pathname.match(/^\/api\/bot\/places\/([^/]+)$/);
+  const editPlaceMatch = botEditMatch || u.pathname.match(/^\/api\/places\/([^/]+)$/);
   if (req.method === 'PATCH' && editPlaceMatch) {
-    const s = requireEditor(req, res); if (!s) return;
+    const client = botEditMatch ? requireBotToken(req, res, true) : null;
+    if (botEditMatch && !client) return;
+    const s = client ? { u: `bot:${client.id}`, account: { name: client.label } } : requireEditor(req, res);
+    if (!s) return;
     const placeId = decodeURIComponent(editPlaceMatch[1]), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] }), community = readJson(contributionsPath, []).filter(x => x.status !== 'removed').map(contributionItem), original = [...community, ...guide.items].find(x => x.id === placeId);
     if (!original) return json(res, 404, { error: '地点不存在' });
     // v27：管理员/联合管理员在网页后台拥有最高编辑权。
     // 放开所有「业务约定」类限制（字数、个数、类别长度、电话/官网长度、照片数量），
     // 只保留「安全底线」：请求体大小、URL 协议白名单、Google 地图域名白名单、
     // 图片来源白名单、XSS 转义（输出层）、origin 校验、限流。
-    const b = await readBody(req, 2 * 1024 * 1024), displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean), photos = Array.isArray(b.photos) ? b.photos.map(x => String(x).trim()).filter(x => /^(https:\/\/|\/media\/community\/)/.test(x)) : [];
+    const input = await readBody(req, 2 * 1024 * 1024);
+    const overrides = readJson(placeOverridesPath, {}), previous = overrides[placeId] || {};
+    const current = applyPlaceOverride(original, overrides[placeId]);
+    const b = client ? {
+      displayName: current.displayName || current.name || current.title,
+      memoryKeyword: current.memoryKeyword, category: current.detailCategory || current.category,
+      phone: current.contact?.phone, website: current.contact?.website, openingHours: current.contact?.openingHours,
+      ...previous, ...input
+    } : input;
+    const displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean), photos = Array.isArray(b.photos) ? b.photos.map(x => String(x).trim()).filter(x => /^(https:\/\/|\/media\/community\/)/.test(x)) : [];
     if (characterCount(displayName) < 1) return json(res, 400, { error: '显示名称不能为空' });
     if (!category) return json(res, 400, { error: '类别不能为空' });
     // website / mapsUrl / photos 保留协议与域名白名单（安全项，不可放开）：
     if (website && !safeHttpUrl(website)) return json(res, 400, { error: '官网链接需要是有效的 http(s) 地址' });
     if (mapsUrl && !normalizeMapsUrl(mapsUrl)) return json(res, 400, { error: '地图地址请填写有效的 Google 地图链接' });
-    const now = new Date().toISOString(), overrides = readJson(placeOverridesPath, {}), row = { displayName, memoryKeyword, category, description, tags, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours, photos, updatedAt: now, updatedBy: s.u, updatedByName: s.account.name };
+    const now = new Date().toISOString();
+    const fields = { displayName, memoryKeyword, category, description, tags, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours, photos };
+    const updates = client ? Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key))) : fields;
+    const row = { ...previous, ...updates, updatedAt: now, updatedBy: s.u, updatedByName: s.account.name };
     overrides[placeId] = row; writeJson(placeOverridesPath, overrides); audit('place_display_updated', req, { user: s.u, placeId, category });
     return json(res, 200, { ok: true, item: applyPlaceOverride(original, row) });
   }
@@ -327,13 +397,55 @@ const server = http.createServer(async (req, res) => { try {
     res.writeHead(200, { 'content-type': upstream.headers.get('content-type') || 'image/jpeg', 'cache-control': 'private,no-store', 'x-content-type-options': 'nosniff' });
     Readable.fromWeb(upstream.body).pipe(res); return;
   }
-  if (req.method === 'GET' && u.pathname === '/api/admin/overview') { const s = requireAuth(req, res, true); if (!s) return; const codes = readJson(codesPath, []).map(({ codeHash, codeCipher, ...c }) => ({ ...c, code: decryptCode(codeCipher) })); return json(res, 200, { canManageUsers: !s.account.coFounder, canRevokeCodes: !s.account.coFounder, users: s.account.coFounder ? [] : users().map(publicUser), codes, contributions: s.account.coFounder ? [] : readJson(contributionsPath, []), bot: botOverview(), namePrefixes: namePrefixOverview(), audit: s.account.coFounder ? [] : auditRows(Number(u.searchParams.get('limit') || 300)) }); }
+  if (req.method === 'GET' && u.pathname === '/api/admin/overview') { const s = requireAuth(req, res, true); if (!s) return; const codes = readJson(codesPath, []).map(({ codeHash, codeCipher, ...c }) => ({ ...c, code: decryptCode(codeCipher) })); return json(res, 200, { canManageUsers: !s.account.coFounder, canRevokeCodes: !s.account.coFounder, users: s.account.coFounder ? [] : users().map(publicUser), codes, contributions: s.account.coFounder || u.searchParams.has('panel') ? [] : readJson(contributionsPath, []), ...(!u.searchParams.has('panel') && { bot: botOverview() }), botClients: botClients(), namePrefixes: namePrefixOverview(), audit: s.account.coFounder || !u.searchParams.has('limit') ? [] : auditRows(Math.min(300, Math.max(1, Number(u.searchParams.get('limit')) || 100))) }); }
   if (req.method === 'GET' && u.pathname === '/api/admin/bot/settings') { const s = requireAuth(req, res, true); if (!s) return; return json(res, 200, botOverview()); }
+  if (req.method === 'GET' && u.pathname === '/api/admin/activity') {
+    if (!requireAuth(req, res, 'owner')) return;
+    return json(res, 200, { audit: auditRows(100) });
+  }
+  if (req.method === 'POST' && u.pathname === '/api/admin/bot/clients') {
+    const s = requireAuth(req, res, true); if (!s) return;
+    const input = await readBody(req);
+    const label = String(input.label || '').trim().slice(0, 80);
+    if (!label) return json(res, 400, { error: '请输入主机备注' });
+    const settings = botSettings(), token = randomBytes(32).toString('hex');
+    const row = { id: randomBytes(8).toString('hex'), label, active: true, secret: encryptCode(token) };
+    (settings.clients ||= []).push(row);
+    writeJson(botSettingsPath, settings);
+    audit('bot_client_created', req, { user: s.u, target: row.id });
+    return json(res, 201, { client: publicBotClient(row), bundle: botBundle(token, label, false) });
+  }
+  const botClientRoute = u.pathname.match(/^\/api\/admin\/bot\/clients\/([a-f0-9]{16}|legacy)(\/bundle)?$/);
+  if (botClientRoute && ['GET', 'PATCH', 'DELETE'].includes(req.method)) {
+    const s = requireAuth(req, res, true); if (!s) return;
+    const [, id, bundle] = botClientRoute;
+    const input = req.method === 'PATCH' && !bundle ? await readBody(req) : null;
+    const settings = botSettings(), legacy = id === 'legacy';
+    const row = legacy && botToken() ? { id, label: settings.legacyLabel || '旧 Bot 接入', active: true } : (settings.clients || []).find(row => row.id === id);
+    if (!row) return json(res, 404, { error: '接入项不存在' });
+    if (req.method === 'GET' && bundle && row.active) return json(res, 200, { bundle: botBundle(legacy ? botToken() : decryptCode(row.secret), row.label, legacy) });
+    if (req.method === 'PATCH' && !bundle) {
+      const label = String(input.label || '').trim().slice(0, 80);
+      if (!label) return json(res, 400, { error: '请输入主机备注' });
+      row.label = label;
+      if (legacy) settings.legacyLabel = label;
+      writeJson(botSettingsPath, settings);
+      return json(res, 200, { client: publicBotClient(row) });
+    }
+    if (req.method === 'DELETE' && !bundle) {
+      if (legacy) { settings.token = ''; settings.legacyDisabled = true; delete settings.legacyLabel; }
+      else { row.active = false; delete row.secret; }
+      writeJson(botSettingsPath, settings);
+      audit('bot_client_disabled', req, { user: s.u, target: id });
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 404, { error: '该接入项不可复制' });
+  }
   if (req.method === 'POST' && u.pathname === '/api/admin/bot/token') { const s = requireAuth(req, res, true); if (!s) return; const b = await readBody(req), token = String(b.token || randomBytes(24).toString('hex')).trim(); if (token.length < 8 || token.length > 128) return json(res, 400, { error: 'Bot 令牌需为 8–128 个字符' }); const settings = botSettings(), now = new Date().toISOString(); settings.token = token; settings.source = 'runtime'; settings.createdAt = settings.createdAt || now; settings.updatedAt = now; writeJson(botSettingsPath, settings); audit('bot_token_rotated', req, { user: s.u }); return json(res, 200, botOverview()); }
-  if (req.method === 'POST' && u.pathname === '/api/admin/bot/disable') { const s = requireAuth(req, res, true); if (!s) return; const settings = botSettings(), now = new Date().toISOString(); settings.token = ''; settings.source = 'none'; settings.updatedAt = now; writeJson(botSettingsPath, settings); audit('bot_disabled', req, { user: s.u }); return json(res, 200, botOverview()); }
-  if (req.method === 'GET' && u.pathname === '/api/admin/name-prefixes') { const s = requireAuth(req, res, true); if (!s) return; return json(res, 200, namePrefixOverview()); }
-  if (req.method === 'POST' && u.pathname === '/api/admin/name-prefixes') { const s = requireAuth(req, res, true); if (!s) return; const b = await readBody(req), raw = Array.isArray(b.prefixes) ? b.prefixes : String(b.prefixes ?? b.prefix ?? '').split(/[,，]/), prefixes = [...new Set(raw.map(x => String(x).trim().slice(0, 8)).filter(Boolean))].slice(0, 3); const prev = readJson(namePrefixesPath, {}), nameOne = normalizeCustomName(b.nameOne ?? prev.nameOne ?? ''), nameTwo = normalizeCustomName(b.nameTwo ?? prev.nameTwo ?? ''), now = new Date().toISOString(); writeJson(namePrefixesPath, { ...prev, prefixes, nameOne, nameTwo, updatedAt: now, updatedBy: s.u }); audit('name_prefixes_updated', req, { user: s.u, prefixes, nameOne, nameTwo }); return json(res, 200, namePrefixOverview()); }
-  if (req.method === 'POST' && u.pathname === '/api/admin/contributions/repair') { const s = requireAuth(req, res, true); if (!s) return; const result = await repairContributions(); audit('contributions_repaired', req, { user: s.u, repaired: result.repaired, resolved: result.resolved }); return json(res, 200, result); }
+  if (req.method === 'POST' && u.pathname === '/api/admin/bot/disable') { const s = requireAuth(req, res, true); if (!s) return; const settings = botSettings(), now = new Date().toISOString(); settings.token = ''; settings.legacyDisabled = true; settings.source = 'none'; settings.updatedAt = now; writeJson(botSettingsPath, settings); audit('bot_disabled', req, { user: s.u }); return json(res, 200, botOverview()); }
+  if (req.method === 'GET' && ['/api/admin/name-prefixes', '/api/bot/name-prefixes'].includes(u.pathname)) { const s = requireMaintenanceActor(req, res, u.pathname); if (!s) return; return json(res, 200, namePrefixOverview()); }
+  if (req.method === 'POST' && ['/api/admin/name-prefixes', '/api/bot/name-prefixes'].includes(u.pathname)) { const s = requireMaintenanceActor(req, res, u.pathname); if (!s) return; const b = await readBody(req), raw = Array.isArray(b.prefixes) ? b.prefixes : String(b.prefixes ?? b.prefix ?? namePrefixes().join(',')).split(/[,，]/), prefixes = [...new Set(raw.map(x => String(x).trim().slice(0, 8)).filter(Boolean))].slice(0, 3); const prev = readJson(namePrefixesPath, {}), nameOne = normalizeCustomName(b.nameOne ?? prev.nameOne ?? ''), nameTwo = normalizeCustomName(b.nameTwo ?? prev.nameTwo ?? ''), now = new Date().toISOString(); writeJson(namePrefixesPath, { ...prev, prefixes, nameOne, nameTwo, updatedAt: now, updatedBy: s.u }); audit('name_prefixes_updated', req, { user: s.u, prefixes, nameOne, nameTwo }); return json(res, 200, namePrefixOverview()); }
+  if (req.method === 'POST' && ['/api/admin/contributions/repair', '/api/bot/contributions/repair'].includes(u.pathname)) { const s = requireMaintenanceActor(req, res, u.pathname); if (!s) return; const result = await repairContributions(); audit('contributions_repaired', req, { user: s.u, repaired: result.repaired, resolved: result.resolved }); return json(res, 200, result); }
   if (req.method === 'POST' && u.pathname === '/api/admin/codes') { const s = requireAuth(req, res, true); if (!s) return; const b = await readBody(req), maxUses = Math.max(1, Math.min(100, Number(b.maxUses || 1))), style = b.style === 'en' ? 'en' : 'zh', plain = memorableCode(style), codes = readJson(codesPath, []), row = { id: randomBytes(8).toString('hex'), label: String(b.label || '').trim().slice(0, 40) || '朋友授权码', style, codeHash: hashSecret(plain), codeCipher: encryptCode(plain), active: true, used: 0, maxUses, createdAt: new Date().toISOString(), createdBy: s.u }; codes.push(row); writeJson(codesPath, codes); audit('registration_code_created', req, { user: s.u, codeId: row.id, maxUses, style }); return json(res, 201, { code: plain, item: (({ codeHash, codeCipher, ...x }) => x)(row) }); }
   if (req.method === 'POST' && u.pathname === '/api/admin/codes/manual') {
     const s = requireAuth(req, res, true); if (!s) return;

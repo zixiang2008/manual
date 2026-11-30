@@ -46,7 +46,15 @@ test('admin can manually restore a historical authorization code', async () => {
 test('admin can view reusable codes and grant another administrator', async () => { const created = await post('/api/admin/codes', { label: '可查看邀请', maxUses: 4, style: 'zh' }, adminCookie); assert.equal(created.status, 201); const code = (await created.json()).code; const overview = await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } }); const overviewBody = await overview.json(); assert.ok(overviewBody.codes.some(item => item.label === '可查看邀请' && item.code === code && item.maxUses - item.used === 4)); const promoted = await fetch(base + '/api/admin/users/' + encodeURIComponent('小明') + '/admin', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ admin: true }) }); assert.equal(promoted.status, 200); assert.equal((await promoted.json()).user.admin, true); const selfDemote = await fetch(base + '/api/admin/users/admin/admin', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ admin: false }) }); assert.equal(selfDemote.status, 400); });
 test('a second administrator can view bot settings', async () => { const login = await post('/api/login', { user: '小明', pin: '5678' }); assert.equal(login.status, 200); const cookie = login.headers.get('set-cookie'); const response = await fetch(base + '/api/admin/bot/settings', { headers: { cookie } }); assert.equal(response.status, 200); assert.equal((await response.json()).token, 'bot-test-token-123'); });
 test('admin can restrict and disable a user', async () => { let response = await fetch(base + '/api/admin/users/' + encodeURIComponent('小明') + '/status', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ status: 'restricted' }) }); assert.equal(response.status, 200); const places = await fetch(base + '/api/places', { headers: { cookie: friendCookie } }); assert.equal(places.status, 200); const body = await places.json(); assert.ok(body.items.length > 100); assert.ok(body.items.every(item => item.maps.length === 0)); response = await fetch(base + '/api/admin/users/' + encodeURIComponent('小明') + '/status', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: adminCookie }, body: JSON.stringify({ status: 'disabled' }) }); assert.equal(response.status, 200); assert.equal((await fetch(base + '/api/places', { headers: { cookie: friendCookie } })).status, 401); });
-test('admin overview includes users and audit events', async () => { const response = await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } }); assert.equal(response.status, 200); const body = await response.json(); assert.ok(body.users.some(user => user.id === '小明')); assert.ok(body.audit.some(row => row.event === 'register_success')); });
+test('admin overview defers activity until queried', async () => {
+  const headers = { cookie: adminCookie };
+  const panel = await (await fetch(base + '/api/admin/overview?panel=1', { headers })).json();
+  assert.ok(panel.users.some(user => user.id === '小明'));
+  assert.deepEqual(panel.audit, []);
+  assert.equal(panel.bot, undefined);
+  const activity = await (await fetch(base + '/api/admin/activity', { headers })).json();
+  assert.ok(activity.audit.some(row => row.event === 'register_success'));
+});
 
 test('admins configure 1-3 name prefixes while members are blocked', async () => {
   const response = await post('/api/admin/name-prefixes', { prefixes: ['杰瑞推荐', '宁曼', '办公'] }, adminCookie);
@@ -151,6 +159,7 @@ test('co-founders can maintain the guide and issue invites without managing user
   assert.equal(view.canRevokeCodes, false);
   assert.deepEqual(view.users, []);
   assert.deepEqual(view.audit, []);
+  assert.equal((await fetch(base + '/api/admin/activity', { headers: { cookie } })).status, 403);
   assert.deepEqual(view.contributions, []);
   assert.ok(view.codes.some(row => row.id === item.id && row.code === code));
   assert.equal((await post('/api/admin/codes', { maxUses: 1 }, cookie)).status, 201);
@@ -164,4 +173,47 @@ test('co-founders can maintain the guide and issue invites without managing user
   const adminView = await (await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } })).json();
   assert.ok(adminView.users.some(row => row.id === user.id && row.coFounder));
   assert.equal(adminView.codes.find(row => row.id === item.id).maxUses, 2);
+});
+
+test('host-specific bot credentials support lookup, import, partial edit, rename and independent revocation', async () => {
+  const create = label => post('/api/admin/bot/clients', { label }, adminCookie);
+  const res = await create('NAS Bot');
+  assert.equal(res.status, 201);
+  const { client, bundle } = await res.json();
+  const token = bundle.match(/Authorization: Bearer ([a-f0-9]{64})/)[1];
+  for (const address of ['https://cm.caishen.today', 'https://cm.caishen2049.us', 'http://127.0.0.1:3010']) assert.ok(bundle.includes(address));
+  const other = await (await create('Second host')).json();
+  const second = other.bundle.match(/Authorization: Bearer ([a-f0-9]{64})/)[1];
+  const auth = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  const managed = route => fetch(base + route, { headers: auth });
+  assert.equal((await managed('/api/bot/status')).status, 200);
+  assert.equal((await managed('/api/admin/overview')).status, 401);
+  const named = await fetch(base + '/api/bot/name-prefixes', { method: 'POST', headers: auth, body: JSON.stringify({ prefixes: ['朋友'], nameOne: '甲', nameTwo: '乙' }) });
+  assert.equal(named.status, 200);
+  assert.equal((await named.json()).customPrefix, '甲‖乙');
+  const nameOnly = await fetch(base + '/api/bot/name-prefixes', { method: 'POST', headers: auth, body: JSON.stringify({ nameTwo: '丙' }) });
+  assert.deepEqual((await nameOnly.json()).prefixes, ['朋友']);
+  assert.equal((await fetch(base + '/api/bot/contributions/repair', { method: 'POST', headers: auth })).status, 200);
+  const added = await fetch(base + '/api/bot/places', { method: 'POST', headers: auth, body: JSON.stringify({ mapsUrl: 'https://www.google.com/maps/place/Managed+Bot+Test/@18.81,98.91,17z', title: 'Managed Bot Test', category: '咖啡' }) });
+  assert.equal(added.status, 201);
+  const { item } = await added.json();
+  const edit = await fetch(base + '/api/bot/places/' + item.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ phone: '+66 80 000 0100' }) });
+  assert.equal(edit.status, 200);
+  const lookup = await (await managed('/api/bot/places?q=Managed+Bot+Test')).json();
+  assert.equal(lookup.items[0].contact.phone, '+66 80 000 0100');
+  assert.deepEqual(lookup.items[0].maps, item.maps);
+  assert.equal(lookup.items[0].category, item.category);
+  const path = base + '/api/admin/bot/clients/' + client.id;
+  const adminHeaders = { cookie: adminCookie, 'content-type': 'application/json' };
+  assert.equal((await fetch(path, { method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ label: 'Renamed host' }) })).status, 200);
+  const copied = await (await fetch(path + '/bundle', { headers: adminHeaders })).json();
+  assert.match(copied.bundle, /Renamed host/);
+  assert.ok(copied.bundle.includes(token));
+  const panel = await (await fetch(base + '/api/admin/overview?panel=1', { headers: adminHeaders })).json();
+  assert.ok(panel.botClients.some(row => row.label === 'Renamed host'));
+  assert.ok(!JSON.stringify(panel).includes(token));
+  assert.equal((await fetch(path, { method: 'DELETE', headers: adminHeaders })).status, 200);
+  assert.equal((await managed('/api/bot/status')).status, 401);
+  assert.equal((await fetch(path + '/bundle', { headers: adminHeaders })).status, 404);
+  assert.equal((await fetch(base + '/api/bot/status', { headers: { authorization: 'Bearer ' + second } })).status, 200);
 });

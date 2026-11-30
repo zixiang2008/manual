@@ -377,8 +377,8 @@ $('#closeDetail').onclick = () => $('#detail').close(); $('#detail').onclick = e
 function eventLabel(event) { const labels = { zh: { login_success:'登录成功',login_failed:'登录失败',login_disabled:'停用账户尝试登录',register_success:'注册成功',register_failed:'注册失败',logout:'退出登录',user_status_changed:'用户状态调整',user_admin_changed:'管理员权限调整',registration_code_created:'创建授权码',registration_code_imported:'增补历史授权码',registration_code_revoked:'停用授权码',login_rate_limited:'登录限流',bot_place_added:'Bot 添加地点',bot_import_duplicate:'Bot 重复导入',bot_token_rotated:'Bot 令牌轮换',bot_disabled:'Bot 已停用' }, en: { login_success:'Login successful',login_failed:'Login failed',login_disabled:'Disabled login attempt',register_success:'Registration successful',register_failed:'Registration failed',logout:'Logged out',user_status_changed:'User status changed',user_admin_changed:'Administrator role changed',registration_code_created:'Access code created',registration_code_imported:'Historical access code restored',registration_code_revoked:'Access code revoked',login_rate_limited:'Login rate limited',bot_place_added:'Bot place added',bot_import_duplicate:'Bot duplicate import',bot_token_rotated:'Bot token rotated',bot_disabled:'Bot disabled' }, th: { login_success:'เข้าสู่ระบบสำเร็จ',login_failed:'เข้าสู่ระบบไม่สำเร็จ',login_disabled:'บัญชีที่ปิดพยายามเข้าสู่ระบบ',register_success:'สมัครสำเร็จ',register_failed:'สมัครไม่สำเร็จ',logout:'ออกจากระบบ',user_status_changed:'เปลี่ยนสถานะผู้ใช้',user_admin_changed:'เปลี่ยนสิทธิ์ผู้ดูแล',registration_code_created:'สร้างรหัสเชิญ',registration_code_imported:'เพิ่มรหัสเชิญเดิม',registration_code_revoked:'ยกเลิกรหัสเชิญ',login_rate_limited:'จำกัดการเข้าสู่ระบบ' } }; return labels[language]?.[event] || event; }
 async function copyText(value, button) { try { await navigator.clipboard.writeText(value); } catch { const area = document.createElement('textarea'); area.value = value; area.style.position = 'fixed'; area.style.opacity = '0'; document.body.append(area); area.select(); document.execCommand('copy'); area.remove(); } if (button) { const before = button.textContent; button.textContent = t('copied'); setTimeout(() => { if (button.isConnected) button.textContent = before; }, 1400); } }
 function inviteText(code) { const vars = { url: 'https://cm.caishen.today', code }; return `${t('inviteZh', vars)}\n\n${t('inviteEn', vars)}`; }
-async function openAdmin() { $('#userMenu').hidden = true; $('#adminDialog').showModal(); $('#adminBody').innerHTML = '<p class="loading">…</p>'; try { const overview = await api('/api/admin/overview'); renderAdmin(overview); } catch (error) { $('#adminBody').innerHTML = `<p class="error">${esc(error.message)}</p>`; } }
-function renderAdmin(overview) { const bot = overview.bot || { configured:false, source:'none', token:'', tokenMasked:'', endpoint:'/api/bot/places', statusEndpoint:'/api/bot/status', recentImports:[] }, prefixes = overview.namePrefixes || { prefixes: [] }, statusName = { active: t('allow'), restricted: t('restrict'), disabled: t('disabled') }, emptyCodes = language === 'zh' ? '还没有授权码' : language === 'th' ? 'ยังไม่มีรหัสเชิญ' : 'No access codes yet', emptyActivity = language === 'zh' ? '暂无记录' : language === 'th' ? 'ยังไม่มีกิจกรรม' : 'No activity yet'; $('#adminBody').innerHTML = `<p class="detail-tag">ADMIN CONSOLE</p><h2 class="detail-title">${esc(t('adminTitle'))}</h2><div id="adminNotice" class="admin-notice" hidden></div>${overview.canManageUsers !== false ? `<section class="admin-section"><div class="section-heading"><div><h3>${esc(t('users'))}</h3><p>${overview.users.length} ${esc(t('accounts'))}</p></div></div><div class="user-table">${overview.users.map(user => `<div class="user-row"><div class="user-identity"><strong>${esc(user.name)}</strong><small>${esc(user.id)}${user.coFounder ? ` · ${esc(t('coFounder'))}` : user.admin ? ` · ${esc(t('administrator'))}` : ''}</small><small>${esc(t('lastLogin'))} ${user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(language === 'zh' ? 'zh-CN' : language) : esc(t('never'))}</small></div><div class="user-controls"><label><span>${esc(t('role'))}</span><select data-user-admin="${esc(user.id)}" ${user.id === currentUser.id ? 'disabled' : ''}><option value="member" ${!user.admin && !user.coFounder ? 'selected' : ''}>${esc(t('member'))}</option><option value="coFounder" ${user.coFounder ? 'selected' : ''}>${esc(t('coFounder'))}</option><option value="admin" ${user.admin ? 'selected' : ''}>${esc(t('administrator'))}</option></select></label><label><span>${esc(t('allow'))}</span><select data-user-status="${esc(user.id)}" ${user.id === currentUser.id ? 'disabled' : ''}>${Object.entries(statusName).map(([value, label]) => `<option value="${value}" ${user.status === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div></div>`).join('')}</div></section>` : ''}<section class="admin-section"><div class="section-heading"><div><h3>${esc(t('codes'))}</h3><p>${esc(t(overview.canRevokeCodes === false ? 'codeCoFounderHint' : 'codeAdminHint'))}</p></div></div><form id="codeForm" class="inline-form"><input id="codeLabel" maxlength="40" placeholder="${esc(t('labelPlaceholder'))}"><select id="codeStyle"><option value="zh">${esc(t('zhCode'))}</option><option value="en">${esc(t('enCode'))}</option></select><input id="codeUses" type="number" min="1" max="100" value="1" aria-label="${esc(t('uses'))}"><button class="primary" type="submit">${esc(t('generate'))}</button></form><div class="code-list">${overview.codes.slice().reverse().map(code => { const remaining = Math.max(0, code.maxUses - code.used); return `<article class="code-row"><div class="code-info"><strong>${esc(code.label)}</strong><code>${esc(code.code || t('legacyCode'))}</code><span>${esc(t('used'))} ${code.used} · ${esc(t('remaining'))} ${remaining} · ${esc(code.active ? t('available') : t('stopped'))}</span></div><div class="code-actions">${code.code ? `<button type="button" data-copy-code="${esc(code.code)}">${esc(t('copyInvite'))}</button>` : ''}${overview.canRevokeCodes !== false && code.active && remaining ? `<button class="danger-button" type="button" data-revoke-code="${esc(code.id)}">${esc(t('revoke'))}</button>` : ''}</div></article>`; }).join('') || `<p class="muted">${esc(emptyCodes)}</p>`}</div></section><section class="admin-section"><div class="section-heading"><div><h3>${esc(t('namePrefixTitle'))}</h3><p>${esc(t('namePrefixHint'))}</p></div></div><div class="bot-settings"><p><b>${esc(t('namePrefixCurrent'))}：</b>${prefixes.prefixes.length ? prefixes.prefixes.map(x => esc(x)).join(' · ') : esc(t('namePrefixNone'))}</p><form id="prefixForm" class="inline-form"><input id="prefixInput" maxlength="30" placeholder="${esc(t('namePrefixPlaceholder'))}"><button type="submit" class="primary">${esc(t('namePrefixSave'))}</button><button type="button" id="prefixClear">${esc(t('namePrefixClear'))}</button></form><form id="customNameForm" class="inline-form"><label><b>${esc(t('nameOne'))}</b><input id="nameOneInput" maxlength="24" value="${esc(prefixes.nameOne || '')}" placeholder="${esc(t('customNamePlaceholder'))}"></label><label><b>${esc(t('nameTwo'))}</b><input id="nameTwoInput" maxlength="24" value="${esc(prefixes.nameTwo || '')}" placeholder="${esc(t('customNamePlaceholder'))}"></label><button type="submit" class="primary">${esc(t('namePrefixSave'))}</button></form><p class="muted">${esc(t('customNameHint'))}${prefixes.customPrefix ? ` · <b>${esc(prefixes.customPrefix)}‖店名</b>` : ''}</p><p><b>${esc(t('repairTitle'))}：</b>${esc(t('repairHint'))}</p><button type="button" id="repairContributions">${esc(t('repairRun'))}</button></div></section><section class="admin-section"><div class="section-heading"><div><h3>${esc(t('botTitle'))}</h3><p>${esc(t('botHint'))}</p></div></div><div class="bot-settings"><p><b>${esc(t('botEndpoint'))}：</b><code>POST ${esc(bot.endpoint)}</code> · <b>${esc(t('botStatusEndpoint'))}：</b><code>GET ${esc(bot.statusEndpoint)}</code></p><p><b>${esc(t('botTokenStatus'))}：</b>${bot.configured ? esc(t('botEnabled')) : esc(t('botDisabled'))} · ${esc(bot.source)} · ${esc(bot.tokenMasked || '—')}</p><p class="muted">${esc(t('botSettingsHint'))}<br>${esc(t('botDuplicate'))}</p><form id="botTokenForm" class="inline-form"><input id="botTokenInput" maxlength="128" autocomplete="off" placeholder="${esc(t('botGenerate'))}"><button type="submit" class="primary">${esc(t('botRotate'))}</button><button type="button" id="botDisable">${esc(t('botDisable'))}</button></form>${bot.token ? `<button type="button" data-copy-token="${esc(bot.token)}">${esc(t('botCopyToken'))}</button>` : ''}<h4>${esc(t('botRecent'))}</h4><div class="code-list">${bot.recentImports.length ? bot.recentImports.map(row => `<article class="code-row"><div class="code-info"><strong>${esc(row.placeName || row.reasonTag || row.externalId || '—')}</strong><code>${esc(row.id)}</code><span>${esc(row.category)} · ${row.createdAt ? new Date(row.createdAt).toLocaleString(language === 'zh' ? 'zh-CN' : language) : ''}</span></div></article>`).join('') : `<p class="muted">${esc(t('botNoImports'))}</p>`}</div></div></section><section class="admin-section"><div class="section-heading"><div><h3>${esc(t('activity'))}</h3><p>${esc(t('activityHint'))}</p></div></div><div class="audit-list">${overview.audit.map(row => `<div><span>${esc(eventLabel(row.event))}</span><strong>${esc(row.user || row.target || '—')}</strong><time>${new Date(row.at).toLocaleString(language === 'zh' ? 'zh-CN' : language)}</time></div>`).join('') || `<p class="muted">${esc(emptyActivity)}</p>`}</div></section>`;
+async function openAdmin() { $('#userMenu').hidden = true; $('#adminDialog').showModal(); $('#adminBody').innerHTML = '<p class="loading">…</p>'; try { const overview = await api('/api/admin/overview?panel=1'); renderAdmin(overview); } catch (error) { $('#adminBody').innerHTML = `<p class="error">${esc(error.message)}</p>`; } }
+function renderAdmin(overview) { const prefixes = overview.namePrefixes || { prefixes: [] }, statusName = { active: t('allow'), restricted: t('restrict'), disabled: t('disabled') }, emptyCodes = language === 'zh' ? '还没有授权码' : language === 'th' ? 'ยังไม่มีรหัสเชิญ' : 'No access codes yet'; $('#adminBody').innerHTML = `<p class="detail-tag">ADMIN CONSOLE</p><h2 class="detail-title">${esc(t('adminTitle'))}</h2><div id="adminNotice" class="admin-notice" hidden></div>${overview.canManageUsers !== false ? `<section class="admin-section"><div class="section-heading"><div><h3>${esc(t('users'))}</h3><p>${overview.users.length} ${esc(t('accounts'))}</p></div></div><div class="user-table">${overview.users.map(user => `<div class="user-row"><div class="user-identity"><strong>${esc(user.name)}</strong><small>${esc(user.id)}${user.coFounder ? ` · ${esc(t('coFounder'))}` : user.admin ? ` · ${esc(t('administrator'))}` : ''}</small><small>${esc(t('lastLogin'))} ${user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(language === 'zh' ? 'zh-CN' : language) : esc(t('never'))}</small></div><div class="user-controls"><label><span>${esc(t('role'))}</span><select data-user-admin="${esc(user.id)}" ${user.id === currentUser.id ? 'disabled' : ''}><option value="member" ${!user.admin && !user.coFounder ? 'selected' : ''}>${esc(t('member'))}</option><option value="coFounder" ${user.coFounder ? 'selected' : ''}>${esc(t('coFounder'))}</option><option value="admin" ${user.admin ? 'selected' : ''}>${esc(t('administrator'))}</option></select></label><label><span>${esc(t('allow'))}</span><select data-user-status="${esc(user.id)}" ${user.id === currentUser.id ? 'disabled' : ''}>${Object.entries(statusName).map(([value, label]) => `<option value="${value}" ${user.status === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div></div>`).join('')}</div></section>` : ''}<section class="admin-section"><div class="section-heading"><div><h3>${esc(t('codes'))}</h3><p>${esc(t(overview.canRevokeCodes === false ? 'codeCoFounderHint' : 'codeAdminHint'))}</p></div></div><form id="codeForm" class="inline-form"><input id="codeLabel" maxlength="40" placeholder="${esc(t('labelPlaceholder'))}"><select id="codeStyle"><option value="zh">${esc(t('zhCode'))}</option><option value="en">${esc(t('enCode'))}</option></select><input id="codeUses" type="number" min="1" max="100" value="1" aria-label="${esc(t('uses'))}"><button class="primary" type="submit">${esc(t('generate'))}</button></form><div class="code-list">${overview.codes.slice().reverse().map(code => { const remaining = Math.max(0, code.maxUses - code.used); return `<article class="code-row"><div class="code-info"><strong>${esc(code.label)}</strong><code>${esc(code.code || t('legacyCode'))}</code><span>${esc(t('used'))} ${code.used} · ${esc(t('remaining'))} ${remaining} · ${esc(code.active ? t('available') : t('stopped'))}</span></div><div class="code-actions">${code.code ? `<button type="button" data-copy-code="${esc(code.code)}">${esc(t('copyInvite'))}</button>` : ''}${overview.canRevokeCodes !== false && code.active && remaining ? `<button class="danger-button" type="button" data-revoke-code="${esc(code.id)}">${esc(t('revoke'))}</button>` : ''}</div></article>`; }).join('') || `<p class="muted">${esc(emptyCodes)}</p>`}</div></section>${renderNamingSection(prefixes)}${renderBotSection(overview.botClients || [])}${overview.canManageUsers !== false ? `<details id="activityPanel" class="admin-section activity-panel"><summary>${esc(t('activity'))}</summary><div id="activityBody" class="audit-list" aria-live="polite"></div></details>` : ''}`;
   $('#codeForm').insertAdjacentHTML('afterend', `<div class="manual-code-box"><div><strong>${esc(t('manualCodeTitle'))}</strong><p>${esc(t('manualCodeHint'))}</p></div><form id="manualCodeForm" class="inline-form manual-code-form"><input id="manualCode" required minlength="4" maxlength="32" autocomplete="off" placeholder="${esc(t('manualCodePlaceholder'))}"><input id="manualCodeLabel" maxlength="40" placeholder="${esc(t('labelPlaceholder'))}"><input id="manualCodeUses" type="number" min="1" max="100" value="1" aria-label="${esc(t('uses'))}"><button type="submit">${esc(t('importCode'))}</button></form></div>`);
   const notice = message => { const node = $('#adminNotice'); node.hidden = false; node.textContent = message; setTimeout(() => { if (node.isConnected) node.hidden = true; }, 2400); };
   document.querySelectorAll('[data-user-status]').forEach(select => select.onchange = async () => { try { await api(`/api/admin/users/${encodeURIComponent(select.dataset.userStatus)}/status`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: select.value }) }); notice(t('statusUpdated')); } catch (error) { notice(error.message); await openAdmin(); } });
@@ -387,13 +387,116 @@ function renderAdmin(overview) { const bot = overview.bot || { configured:false,
   $('#manualCodeForm').onsubmit = async event => { event.preventDefault(); try { await api('/api/admin/codes/manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('#manualCode').value.trim(), label: $('#manualCodeLabel').value, maxUses: Number($('#manualCodeUses').value) }) }); await openAdmin(); } catch (error) { notice(error.message); } };
   document.querySelectorAll('[data-copy-code]').forEach(button => button.onclick = () => copyText(inviteText(button.dataset.copyCode), button));
   document.querySelectorAll('[data-revoke-code]').forEach(button => button.onclick = async () => { if (!confirm(t('confirmRevoke'))) return; try { await api(`/api/admin/codes/${encodeURIComponent(button.dataset.revokeCode)}`, { method: 'DELETE' }); await openAdmin(); } catch (error) { notice(error.message); } });
-  $('#botTokenForm').onsubmit = async event => { event.preventDefault(); const token = $('#botTokenInput').value.trim(); try { await api('/api/admin/bot/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(token ? { token } : {}) }); notice(t('botTokenUpdated')); await openAdmin(); } catch (error) { notice(error.message); } };
-  $('#botDisable').onclick = async () => { if (!confirm(`${t('botDisable')}？`)) return; try { await api('/api/admin/bot/disable', { method: 'POST' }); await openAdmin(); } catch (error) { notice(error.message); } };
-  $('#prefixForm').onsubmit = async event => { event.preventDefault(); const list = $('#prefixInput').value.split(/[,，]/).map(x => x.trim()).filter(Boolean); try { await api('/api/admin/name-prefixes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: list }) }); await openAdmin(); } catch (error) { notice(error.message); } };
-  $('#customNameForm').onsubmit = async event => { event.preventDefault(); try { await api('/api/admin/name-prefixes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nameOne: $('#nameOneInput').value.trim(), nameTwo: $('#nameTwoInput').value.trim() }) }); await openAdmin(); } catch (error) { notice(error.message); } };
-  $('#prefixClear').onclick = async () => { try { await api('/api/admin/name-prefixes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [] }) }); await openAdmin(); } catch (error) { notice(error.message); } };
+  bindBotPanel(notice);
+  bindNamingForm(notice);
+  const activity = $('#activityPanel');
+  if (activity) activity.ontoggle = async () => {
+    if (!activity.open || activity.dataset.loaded) return;
+    const body = activity.querySelector('#activityBody');
+    activity.dataset.loaded = 'pending';
+    body.textContent = '…';
+    try {
+      const { audit } = await api('/api/admin/activity');
+      body.innerHTML = audit.map(row => `<div><span>${esc(eventLabel(row.event))}</span><strong>${esc(row.user || row.target || '—')}</strong><time>${esc(new Date(row.at).toLocaleString())}</time></div>`).join('') || '<p class="muted">暂无记录</p>';
+      activity.dataset.loaded = 'true';
+    } catch (error) {
+      delete activity.dataset.loaded;
+      body.textContent = error.message;
+    }
+  };
   $('#repairContributions').onclick = async () => { try { const result = await api('/api/admin/contributions/repair', { method: 'POST' }); await openAdmin(); notice(t('repairDone', result)); } catch (error) { notice(error.message); } };
-  document.querySelectorAll('[data-copy-token]').forEach(button => button.onclick = () => copyText(button.dataset.copyToken, button));
+}
+
+function renderNamingSection(prefixes) {
+  return `<section class="admin-section">
+    <div class="section-heading"><div><h3>${esc(t('namePrefixTitle'))}</h3><p>${esc(t('namePrefixHint'))}</p></div></div>
+    <form id="prefixForm" class="admin-field-grid">
+      <label class="admin-wide"><span>${esc(t('namePrefixTitle'))}</span><input id="prefixInput" maxlength="30" value="${esc(prefixes.prefixes.join('，'))}"></label>
+      <label><span>${esc(t('nameOne'))}</span><input id="nameOneInput" maxlength="24" value="${esc(prefixes.nameOne)}"></label>
+      <label><span>${esc(t('nameTwo'))}</span><input id="nameTwoInput" maxlength="24" value="${esc(prefixes.nameTwo)}"></label>
+      <output id="namingPreview" class="admin-wide muted" aria-live="polite"></output>
+      <button type="submit" class="primary">${esc(t('namePrefixSave'))}</button>
+    </form>
+    <p class="muted">${esc(t('repairHint'))}</p><button type="button" id="repairContributions">${esc(t('repairRun'))}</button>
+  </section>`;
+}
+
+function bindNamingForm(notice) {
+  const form = $('#prefixForm');
+  const values = () => ({ prefixes: $('#prefixInput').value.split(/[,，]/).map(value => value.trim()).filter(Boolean), nameOne: $('#nameOneInput').value.trim(), nameTwo: $('#nameTwoInput').value.trim() });
+  const preview = () => {
+    const { prefixes, nameOne, nameTwo } = values();
+    const custom = [nameOne, nameTwo].filter(Boolean).join('‖');
+    $('#namingPreview').textContent = custom ? `${custom}@店名` : `${prefixes.slice(0, 3).join(' ') || '推荐标签'} // 店名 // 类别`;
+  };
+  form.oninput = preview;
+  preview();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    try {
+      await api('/api/admin/name-prefixes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(values()) });
+      await openAdmin();
+    } catch (error) { notice(error.message); }
+  };
+}
+
+function renderBotSection(clients) {
+  return `<section class="admin-section"><div class="section-heading"><div><h3>Bot 接入</h3></div></div>
+    <form id="newBotClient" class="admin-bot-actions">
+      <label><span>主机备注</span><input name="label" required maxlength="80" placeholder="例如：NAS / 曼谷 Hermes"></label>
+      <button class="primary" type="submit">新建</button>
+    </form>
+    <div class="admin-bot-clients">${clients.map(client => `<form class="admin-bot-client" data-bot-client="${esc(client.id)}">
+      <label><span>主机备注 · ${client.active ? '已启用' : '已停用'}</span><input name="label" required maxlength="80" value="${esc(client.label)}"></label>
+      <div class="admin-bot-actions"><button type="submit">保存备注</button>
+      ${client.active ? '<button type="button" data-bot-copy>复制完整接入</button><button type="button" class="danger-button" data-bot-disable>停用</button>' : ''}</div>
+    </form>`).join('')}</div>
+    <div id="botBundlePanel" hidden><label for="botBundleText">完整接入资料（含私密令牌）</label><textarea id="botBundleText" readonly rows="7"></textarea><button id="copyBotBundle" type="button">复制全部</button></div>
+  </section>`;
+}
+
+function bindBotPanel(notice) {
+  const jsonRequest = (method, label) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label }) });
+  function showBundle(bundle) {
+    $('#botBundleText').value = bundle;
+    $('#botBundlePanel').hidden = false;
+    $('#botBundlePanel').scrollIntoView({ block: 'nearest' });
+    $('#copyBotBundle').onclick = async () => {
+      try { await navigator.clipboard.writeText(bundle); notice(t('copied')); }
+      catch { const area = $('#botBundleText'); area.focus(); area.select(); }
+    };
+  }
+  const create = $('#newBotClient');
+  create.onsubmit = async event => {
+    event.preventDefault();
+    const button = create.querySelector('button');
+    button.disabled = true;
+    try {
+      const { bundle } = await api('/api/admin/bot/clients', jsonRequest('POST', create.elements.label.value));
+      await openAdmin();
+      showBundle(bundle);
+    } catch (error) { notice(error.message); }
+    finally { button.disabled = false; }
+  };
+  document.querySelectorAll('[data-bot-client]').forEach(form => {
+    const path = '/api/admin/bot/clients/' + encodeURIComponent(form.dataset.botClient);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      try { await api(path, jsonRequest('PATCH', form.elements.label.value)); await openAdmin(); }
+      catch (error) { notice(error.message); }
+    };
+    const copy = form.querySelector('[data-bot-copy]');
+    if (copy) copy.onclick = async () => {
+      try { const { bundle } = await api(path + '/bundle'); showBundle(bundle); await $('#copyBotBundle').onclick(); }
+      catch (error) { notice(error.message); }
+    };
+    const disable = form.querySelector('[data-bot-disable]');
+    if (disable) disable.onclick = async () => {
+      if (!confirm('停用这个主机的 Bot 接入？')) return;
+      try { await api(path, { method: 'DELETE' }); await openAdmin(); }
+      catch (error) { notice(error.message); }
+    };
+  });
 }
 $('#adminButton').onclick = openAdmin; $('#closeAdmin').onclick = () => $('#adminDialog').close(); $('#adminDialog').onclick = event => { if (event.target === $('#adminDialog')) $('#adminDialog').close(); };
 
@@ -403,7 +506,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=35');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=36');
 applyTheme(theme);
 applyLanguage();
 boot();

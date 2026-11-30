@@ -340,6 +340,27 @@ dialog{background:var(--surface);color:var(--ink)}
 .globe,.globe-stage:fullscreen .globe,.globe-stage.pseudo-fullscreen .globe{background:var(--map-bg,#f4f0df)!important;touch-action:none;user-select:none;-webkit-user-select:none}
 .pure-vector-map{position:relative;overflow:hidden;cursor:grab;isolation:isolate}
 .pure-vector-map:active{cursor:grabbing}
+.admin-dialog{box-sizing:border-box;width:min(960px,calc(100% - 32px));max-height:90vh;max-height:90dvh;overflow:auto;padding:clamp(16px,3vw,30px)}
+#adminBody{min-width:0;overflow-wrap:anywhere}
+#adminBody label{display:grid;gap:5px;min-width:0}
+#adminBody :is(input,select,textarea){box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+.admin-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.admin-wide{grid-column:1/-1}
+.admin-bot-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.admin-bot-actions>label{flex:1 1 14rem}
+.admin-bot-clients{display:grid;gap:10px;margin:14px 0}
+.admin-bot-client{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:12px}
+#botBundleText{resize:vertical;display:block;margin:8px 0}
+.activity-panel summary{cursor:pointer;font-weight:700;padding-block:5px}
+@media(max-width:620px){
+  .admin-dialog{width:calc(100% - 16px);padding:18px 14px}
+  #adminBody .inline-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #adminBody .inline-form > :first-child,#adminBody .inline-form > button{grid-column:1/-1}
+  #adminBody .user-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #adminBody .code-row{flex-wrap:wrap}
+  #adminBody .code-actions{flex-wrap:wrap}
+  .admin-bot-client{grid-template-columns:minmax(0,1fr)}
+}
 .map-schematic-note{position:absolute;z-index:4;left:14px;bottom:58px;padding:4px 7px;border-radius:6px;background:var(--paper);color:var(--ink);font-size:.68rem;pointer-events:none}
 .pure-vector-map svg{display:block;width:100%;height:100%;color:var(--ink);touch-action:none;outline:none}
 .vector-paper{fill:var(--map-bg,#f4f0df)}
