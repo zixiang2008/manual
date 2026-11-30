@@ -42,7 +42,16 @@ function allUrls(text) { return [...new Set(text.match(/https?:\/\/[^\s<)"']+/g)
 function extFor(type, url) { const known = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg' }; if (known[type]) return known[type]; const ext = path.extname(new URL(url).pathname).toLowerCase(); return /^\.(jpe?g|png|webp|gif|svg)$/.test(ext) ? ext.replace('.jpeg', '.jpg') : '.jpg'; }
 async function saveImage(url, stableId) {
   try {
-    const cached = fs.readdirSync(mediaDir).find(name => name.startsWith(`${stableId}-`));
+    const candidates = fs.readdirSync(mediaDir).filter(name => name.startsWith(`${stableId}-`));
+    const jpeg = candidates.length > 1 && candidates.find(name => {
+      if (!name.endsWith('.jpg')) return false;
+      const fd = fs.openSync(path.join(mediaDir, name), 'r');
+      try {
+        const signature = Buffer.alloc(2);
+        return fs.readSync(fd, signature, 0, 2, 0) === 2 && signature[0] === 255 && signature[1] === 216;
+      } finally { fs.closeSync(fd); }
+    });
+    const cached = jpeg || candidates[0];
     if (cached) return `/media/${cached}`;
     const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
