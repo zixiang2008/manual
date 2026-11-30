@@ -127,3 +127,41 @@ test('contribution duplicate returns the original item for direct editing', asyn
   assert.equal(body.duplicate, true);
   assert.ok(body.item && body.item.id);
 });
+
+test('co-founders can maintain the guide and issue invites without managing users or revoking codes', async () => {
+  const invitation = await post('/api/admin/codes', { maxUses: 2 }, adminCookie);
+  const { code, item } = await invitation.json();
+  const registration = await post('/api/register', { user: '联合创始人测试', name: '联合创始人测试', pin: '6321', code });
+  assert.equal(registration.status, 201);
+  const { user } = await registration.json();
+  const cookie = registration.headers.get('set-cookie');
+  const patch = (route, body, sessionCookie) => fetch(base + route, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', cookie: sessionCookie }, body: JSON.stringify(body)
+  });
+  const role = '/api/admin/users/' + encodeURIComponent(user.id) + '/admin';
+  const changed = await patch(role, { role: 'coFounder' }, adminCookie);
+  assert.equal(changed.status, 200);
+  const assigned = (await changed.json()).user;
+  assert.equal(assigned.coFounder, true);
+  assert.equal(assigned.admin, false);
+  const overview = await fetch(base + '/api/admin/overview', { headers: { cookie } });
+  assert.equal(overview.status, 200);
+  const view = await overview.json();
+  assert.equal(view.canManageUsers, false);
+  assert.equal(view.canRevokeCodes, false);
+  assert.deepEqual(view.users, []);
+  assert.deepEqual(view.audit, []);
+  assert.deepEqual(view.contributions, []);
+  assert.ok(view.codes.some(row => row.id === item.id && row.code === code));
+  assert.equal((await post('/api/admin/codes', { maxUses: 1 }, cookie)).status, 201);
+  assert.equal((await post('/api/admin/name-prefixes', { prefixes: ['联合维护'] }, cookie)).status, 200);
+  assert.equal((await fetch(base + '/api/admin/bot/settings', { headers: { cookie } })).status, 200);
+  assert.equal((await patch('/api/places/309be1e3471d80edbf33fa19cc499166', { displayName: '联合维护测试', category: '咖啡' }, cookie)).status, 200);
+  assert.equal((await patch(role, { role: 'admin' }, cookie)).status, 403);
+  assert.equal((await patch('/api/admin/users/admin/status', { status: 'disabled' }, cookie)).status, 403);
+  const revoke = () => fetch(base + '/api/admin/codes/' + item.id, { method: 'DELETE', headers: { cookie } });
+  assert.equal((await revoke()).status, 403);
+  const adminView = await (await fetch(base + '/api/admin/overview', { headers: { cookie: adminCookie } })).json();
+  assert.ok(adminView.users.some(row => row.id === user.id && row.coFounder));
+  assert.equal(adminView.codes.find(row => row.id === item.id).maxUses, 2);
+});
