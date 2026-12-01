@@ -18,6 +18,8 @@
 
 ## Contents
 
+The v37 candidate adds the recent-place view and Bot readback checks. The nine-category and tag audit is read-only and does not change the live schema. See the [NAS upgrade notes](docs/nas-upgrade.md) for the current rollout status.
+
 1. [What this is](#what-this-is)
 2. [Where it came from](#where-it-came-from)
 3. [The problems it solves](#the-problems-it-solves)
