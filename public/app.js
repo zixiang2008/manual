@@ -1,3 +1,40 @@
+import { recentPlaces } from './recent-places.js?v=37';
+
+let watchingPlaces = false;
+let refreshingPlaces = false;
+
+function renderRecentPlaces() {
+  const recent = recentPlaces(data.items);
+  $('#recentPlaceCount').textContent = recent.length;
+  $('#recentPlaceList').innerHTML = recent.map(item =>
+    `<button type="button" data-open-place="${esc(item.id)}"><span>新增</span> ${esc(item.displayName || item.name || item.title)}</button>`
+  ).join('');
+}
+
+function watchPlaces() {
+  if (watchingPlaces) return;
+  watchingPlaces = true;
+  const refresh = async () => {
+    if (document.hidden || !data || refreshingPlaces) return;
+    const previous = data;
+    refreshingPlaces = true;
+    try {
+      const next = await api('/api/places', { cache: 'no-store' });
+      if (data !== previous) return;
+      if (JSON.stringify(next) === JSON.stringify(previous)) return renderRecentPlaces();
+      data = next;
+      renderCategories();
+      renderGuideControls();
+      render();
+    } catch {
+      renderRecentPlaces();
+    } finally { refreshingPlaces = false; }
+  };
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('focus', refresh);
+  window.addEventListener('online', refresh);
+  setInterval(refresh, 30000);
+}
 let data = null, currentUser = null, active = '全部', nearbyMode = false, userLocation = null, nearbyRadiusKm = 3;
 let guideMode = 'overview', guideAnchor = null, guideCategory = '', guideAutoDone = false, guideDecor = [];
 const $ = selector => document.querySelector(selector);
@@ -82,7 +119,7 @@ function renderRemembered() { const list = remembered(), select = $('#remembered
 function switchAuth(mode) { const register = mode === 'register'; $('#loginTab').classList.toggle('active', !register); $('#registerTab').classList.toggle('active', register); $('#loginForm').hidden = register; $('#registerForm').hidden = !register; }
 async function boot() { renderRemembered(); try { const session = await api('/api/session'); currentUser = session.user; rememberUser(currentUser); await showApp(); } catch { $('#login').hidden = false; } }
 function updateUserSummary() { $('#currentName').textContent = currentUser.name; $('#avatar').textContent = currentUser.name.slice(0, 1).toUpperCase(); $('#adminButton').hidden = !(currentUser.admin || currentUser.coFounder); const remaining = Math.max(0, 6 - Math.floor(Number(currentUser.stars || 0) / 5)); $('#starSummary').innerHTML = `<strong>★ ${Number(currentUser.stars || 0)} ${esc(t('stars'))}</strong><span>${currentUser.coFounder ? esc(t('coFounder')) : currentUser.coAdmin ? esc(t('coAdmin')) : esc(t('starsToAdmin', { count: remaining }))}</span>`; }
-async function showApp() { $('#login').hidden = true; $('#app').hidden = false; initGuideBarSticky(); updateUserSummary(); data = await api('/api/places'); $('#updated').textContent = data.source.lastEdited ? `${t('updated')} ${new Date(data.source.lastEdited).toLocaleDateString(language === 'zh' ? 'zh-CN' : language)}` : ''; renderCategories(); renderGuideControls(); initGlobe(); render(); }
+async function showApp() { $('#login').hidden = true; $('#app').hidden = false; initGuideBarSticky(); updateUserSummary(); data = await api('/api/places'); $('#updated').textContent = data.source.lastEdited ? `${t('updated')} ${new Date(data.source.lastEdited).toLocaleDateString(language === 'zh' ? 'zh-CN' : language)}` : ''; renderCategories(); renderGuideControls(); initGlobe(); render(); watchPlaces(); }
 
 $('#loginTab').onclick = () => switchAuth('login'); $('#registerTab').onclick = () => switchAuth('register');
 document.querySelectorAll('.language-select').forEach(select => select.onchange = () => { language = select.value; localStorage.setItem('cm-language', language); applyLanguage(); if ($('#adminDialog').open) openAdmin(); });
@@ -294,7 +331,7 @@ function renderGlobe(list) {
 function tagChips(item) { return `<div class="tag-chips">${(item.tags?.length ? item.tags : [categoryMeta(item.category).short]).slice(0, 2).map(tag => `<span>${esc(tag)}</span>`).join('')}</div>`; }
 function renderList(list) { const canEdit = !!(currentUser?.admin || currentUser?.coAdmin || currentUser?.coFounder); $('#cards').innerHTML = list.map(item => `<article class="card" data-open-place="${esc(item.id)}" tabindex="0">${item.cover ? `<img data-place-image class="card-cover" src="${esc(item.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}<div class="card-body">${tagChips(item)}<h2>${esc(item.displayName || item.name || item.title)}</h2>${item.community ? `<small class="contributor-line">${esc(item.contributor?.name ? t('sharedBy', { name: item.contributor.name }) : t('friendShared'))}</small>` : ''}<p>${esc(item.memoryKeyword || (item.hint && item.hint !== item.name ? item.hint : item.description) || t('fullGuide'))}</p><div class="meta"><span>${esc(distanceLabel(item))}</span>${canEdit ? `<button type="button" class="card-edit-button" data-edit-place="${esc(item.id)}" title="${esc(t('editPlace'))}">✎ ${esc(t('editPlace'))}</button>` : `<span>${esc(t('viewDetail'))}</span>`}</div></div></article>`).join(''); }
 function setView(mode) { viewMode = mode === 'list' ? 'list' : 'globe'; localStorage.setItem('cm-view-mode', viewMode); $('#globeView').hidden = viewMode !== 'globe'; $('#listView').hidden = viewMode !== 'list'; document.querySelectorAll('[data-view]').forEach(button => { const selected = button.dataset.view === viewMode; button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected)); }); if (viewMode === 'globe') { $('#cards').replaceChildren(); setTimeout(() => globeMap?.resize(), 40); } else { renderList(filteredItems()); clearInterval(autoTourTimer); clearTimeout(autoTourDelay); } }
-function render() { const list = filteredItems(); $('#count').textContent = list.length; renderGlobe(list); if (viewMode === 'list') renderList(list); else $('#cards').replaceChildren(); setView(viewMode); scheduleAutoTour(); updateGuideNote(); $('#empty').hidden = !!list.length; }
+function render() { renderRecentPlaces(); const list = filteredItems(); $('#count').textContent = list.length; renderGlobe(list); if (viewMode === 'list') renderList(list); else $('#cards').replaceChildren(); setView(viewMode); scheduleAutoTour(); updateGuideNote(); $('#empty').hidden = !!list.length; }
 document.querySelector('.view-switch').onclick = event => { const button = event.target.closest('[data-view]'); if (button) setView(button.dataset.view); };
 $('#recenterGlobe').onclick = () => { const button = $('#recenterGlobe'); button.classList.remove('rebounding'); void button.offsetWidth; button.classList.add('rebounding'); setTimeout(() => button.classList.remove('rebounding'), 900); if (guideMode === 'focus') { guideMode = 'overview'; guideAnchor = null; guideCategory = ''; $('#nearbyCategory').value = ''; render(); } focusLocations(); };
 $('#backToList').onclick = () => leaveFocus(true);
@@ -506,7 +543,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=36');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=37');
 applyTheme(theme);
 applyLanguage();
 boot();

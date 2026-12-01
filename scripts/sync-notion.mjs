@@ -169,7 +169,11 @@ let finalItems = items, finalCategories = categories, keptFromNotion = 0;
 if (existing && Array.isArray(existing.items) && existing.items.length) {
   const incomingIds = new Set(items.map(x => x.id));
   const byId = new Map(existing.items.map(x => [x.id, x]));
-  for (const item of items) byId.set(item.id, item);
+  for (const item of items) {
+    const previous = byId.get(item.id);
+    const firstAddedAt = previous ? previous.firstAddedAt : new Date().toISOString();
+    byId.set(item.id, firstAddedAt ? { ...item, firstAddedAt } : item);
+  }
   finalItems = [...byId.values()];
   keptFromNotion = existing.items.filter(x => !incomingIds.has(x.id)).length;
   finalCategories = [...new Set([...(existing.categories || []), ...categories])];

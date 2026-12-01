@@ -352,6 +352,11 @@ dialog{background:var(--surface);color:var(--ink)}
 .admin-bot-client{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:12px}
 #botBundleText{resize:vertical;display:block;margin:8px 0}
 .activity-panel summary{cursor:pointer;font-weight:700;padding-block:5px}
+.recent-places{margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.recent-places h2{margin:0 0 6px;font-size:1rem}
+#recentPlaceList{display:flex;flex-wrap:wrap;gap:6px}
+#recentPlaceList button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+#recentPlaceList span{font-weight:700;color:var(--green)}
 @media(max-width:620px){
   .admin-dialog{width:calc(100% - 16px);padding:18px 14px}
   #adminBody .inline-form{grid-template-columns:repeat(2,minmax(0,1fr))}
