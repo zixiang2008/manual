@@ -11,7 +11,8 @@ const runtime = mkdtempSync(path.join(tmpdir(), 'cm-life-test-'));
 let processHandle, adminCookie, friendCookie;
 
 async function post(url, body, cookie = '') { return fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) }); }
-test.before(async () => { processHandle = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port), SESSION_SECRET: 'test-secret-long-enough', RUNTIME_DIR: runtime, AUDIT_LOG: path.join(runtime, 'audit.ndjson'), PIN_USERS_JSON: JSON.stringify([{ id: 'admin', name: '管理员', pinHash, admin: true }]) }, stdio: 'ignore' }); for (let i = 0; i < 30; i++) { try { if ((await fetch(base + '/healthz')).ok) return; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); } throw new Error('server did not start'); });
+async function startServer() { processHandle = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port), SESSION_SECRET: 'test-secret-long-enough', RUNTIME_DIR: runtime, AUDIT_LOG: path.join(runtime, 'audit.ndjson'), PIN_USERS_JSON: JSON.stringify([{ id: 'admin', name: '管理员', pinHash, admin: true }]) }, stdio: 'ignore' }); for (let i = 0; i < 30; i++) { try { if ((await fetch(base + '/healthz')).ok) return; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); } throw new Error('server did not start'); }
+test.before(startServer);
 test.after(() => processHandle?.kill());
 
 test('protected data requires a session', async () => { assert.equal((await fetch(base + '/api/places')).status, 401); });
@@ -218,4 +219,42 @@ test('host-specific bot credentials support lookup, import, partial edit, rename
   assert.equal((await managed('/api/bot/status')).status, 401);
   assert.equal((await fetch(clientPath + '/bundle', { headers: adminHeaders })).status, 404);
   assert.equal((await fetch(base + '/api/bot/status', { headers: { authorization: 'Bearer ' + second } })).status, 200);
+});
+
+test('two sessions see revision changes and a Bot record survives service restart', async () => {
+  const headers = { cookie: adminCookie };
+  const before = await fetch(base + '/api/places', { headers });
+  assert.equal(before.status, 200);
+  const revision = before.headers.get('etag');
+  assert.ok(revision);
+  await before.json();
+  const check = { ...headers, 'if-none-match': revision };
+  assert.equal((await fetch(base + '/api/places', { headers: check })).status, 304);
+  assert.equal((await fetch(base + '/api/places', { headers: { 'if-none-match': revision } })).status, 401);
+  const other = await post('/api/login', { user: 'admin', pin: '1234' });
+  const otherHeaders = { cookie: other.headers.get('set-cookie') };
+  const record = await fetch(base + '/api/bot/places', { method: 'POST', headers: { authorization: 'Bearer bot-test-token-123', 'content-type': 'application/json' }, body: JSON.stringify({ mapsUrl: 'https://www.google.com/maps/place/Restart+Probe/@18.78,98.99,17z', title: 'Restart Probe', category: '咖啡' }) });
+  assert.equal(record.status, 201);
+  const { importId } = await record.json();
+  const after = await fetch(base + '/api/places', { headers: check });
+  assert.equal(after.status, 200);
+  assert.notEqual(after.headers.get('etag'), revision);
+  const afterCreateRevision = after.headers.get('etag');
+  assert.ok((await after.json()).items.some(item => item.id === importId));
+  const edited = await fetch(base + '/api/places/' + importId, {
+    method: 'PATCH',
+    headers: { ...otherHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ displayName: 'Restart Probe Updated', category: '咖啡', phone: '+66 80 000 0101' })
+  });
+  assert.equal(edited.status, 200);
+  const fromFirstTerminal = await fetch(base + '/api/places', { headers: { ...headers, 'if-none-match': afterCreateRevision } });
+  assert.equal(fromFirstTerminal.status, 200);
+  assert.ok((await fromFirstTerminal.json()).items.some(item => item.id === importId && item.displayName === 'Restart Probe Updated'));
+  const stopped = new Promise(resolve => processHandle.once('exit', resolve));
+  processHandle.kill();
+  await stopped;
+  await startServer();
+  const restarted = await fetch(base + '/api/places', { headers: otherHeaders });
+  assert.equal(restarted.status, 200);
+  assert.ok((await restarted.json()).items.some(item => item.id === importId && item.name === 'Restart Probe' && item.displayName === 'Restart Probe Updated' && item.contact.phone === '+66 80 000 0101'));
 });

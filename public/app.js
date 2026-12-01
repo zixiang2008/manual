@@ -1,14 +1,27 @@
-import { recentPlaces } from './recent-places.js?v=37';
+import { recentPlaces } from './recent-places.js?v=38';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
+let placesRevision = '';
+let recentSignature = '';
+let expandRecent = false;
 
 function renderRecentPlaces() {
   const recent = recentPlaces(data.items);
   $('#recentPlaceCount').textContent = recent.length;
-  $('#recentPlaceList').innerHTML = recent.map(item =>
+  const visible = expandRecent ? recent : recent.slice(0, 4);
+  const markup = visible.map(item =>
     `<button type="button" data-open-place="${esc(item.id)}"><span>新增</span> ${esc(item.displayName || item.name || item.title)}</button>`
-  ).join('');
+  ).join('') || '<p class="muted">最近 30 天暂无新增地点</p>';
+  if (markup !== recentSignature) {
+    recentSignature = markup;
+    $('#recentPlaceList').innerHTML = markup;
+  }
+  const toggle = $('#recentPlacesToggle');
+  toggle.hidden = recent.length <= 4;
+  toggle.textContent = expandRecent ? '收起新增地点' : `查看全部 ${recent.length} 个`;
+  toggle.setAttribute('aria-expanded', String(expandRecent));
+  toggle.onclick = () => { expandRecent = !expandRecent; renderRecentPlaces(); };
 }
 
 function watchPlaces() {
@@ -18,22 +31,36 @@ function watchPlaces() {
     if (document.hidden || !data || refreshingPlaces) return;
     const previous = data;
     refreshingPlaces = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const next = await api('/api/places', { cache: 'no-store' });
+      const headers = placesRevision ? { 'If-None-Match': placesRevision } : {};
+      const response = await fetch('/api/places', { cache: 'no-store', headers, signal: controller.signal });
+      if (response.status === 304) return renderRecentPlaces();
+      if (!response.ok) return;
+      const next = await response.json();
       if (data !== previous) return;
-      if (JSON.stringify(next) === JSON.stringify(previous)) return renderRecentPlaces();
+      const revision = response.headers.get('etag') || '';
+      if (!placesRevision && JSON.stringify(next) === JSON.stringify(previous)) {
+        placesRevision = revision;
+        return renderRecentPlaces();
+      }
+      placesRevision = revision;
       data = next;
-      renderCategories();
-      renderGuideControls();
+      if (JSON.stringify(previous.categories) !== JSON.stringify(next.categories)) {
+        renderCategories();
+        renderGuideControls();
+      }
       render();
     } catch {
       renderRecentPlaces();
-    } finally { refreshingPlaces = false; }
+    } finally { clearTimeout(timeout); refreshingPlaces = false; }
   };
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus', refresh);
   window.addEventListener('online', refresh);
-  setInterval(refresh, 30000);
+  setInterval(refresh, 5000);
+  refresh();
 }
 let data = null, currentUser = null, active = '全部', nearbyMode = false, userLocation = null, nearbyRadiusKm = 3;
 let guideMode = 'overview', guideAnchor = null, guideCategory = '', guideAutoDone = false, guideDecor = [];
@@ -543,7 +570,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=37');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=38');
 applyTheme(theme);
 applyLanguage();
 boot();

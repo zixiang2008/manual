@@ -304,7 +304,23 @@ const server = http.createServer(async (req, res) => { try {
     const item = existingRow ? contributionItem(existingRow) : existingGuide;
     return json(res, 200, { duplicate: true, item: { id: item.id, displayName: item.displayName || item.name || item.title, category: item.category || '', community: !!existingRow, maps: item.maps || [] }, reason: existingRow ? '已经由朋友分享过' : '手册中已有这个地点' });
   }
-  if (req.method === 'GET' && u.pathname === '/api/places') { const s = requireAuth(req, res); if (!s) return; const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] }); data.items = allPlaces(); data.categories = [...new Set([...data.items.map(x => x.category), ...data.categories].filter(Boolean))]; if (s.account.status === 'restricted') data.items = data.items.map(x => ({ ...x, maps: [], links: [], restricted: true })); return json(res, 200, data); }
+  if (req.method === 'GET' && u.pathname === '/api/places') {
+    const s = requireAuth(req, res);
+    if (!s) return;
+    const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] });
+    data.items = allPlaces();
+    data.categories = [...new Set([...data.items.map(item => item.category), ...data.categories].filter(Boolean))];
+    if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], links: [], restricted: true }));
+    const payload = JSON.stringify(data);
+    const etag = '"' + createHash('sha256').update(payload).digest('base64url') + '"';
+    const headers = { etag, 'cache-control': 'private, no-store', 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff' };
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers).end();
+      return;
+    }
+    res.writeHead(200, headers).end(payload);
+    return;
+  }
   if (req.method === 'POST' && u.pathname === '/api/contributions') {
     const s = requireAuth(req, res); if (!s) return;
     if (s.account.status === 'restricted') return json(res, 403, { error: '受限账户暂时不能分享地点' });

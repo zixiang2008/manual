@@ -18,7 +18,7 @@
 
 ## Contents
 
-The v37 candidate adds the recent-place view and Bot readback checks. The nine-category and tag audit is read-only and does not change the live schema. See the [NAS upgrade notes](docs/nas-upgrade.md) for the current rollout status.
+The v38 candidate adds a recent-place view and checks for NAS updates every five seconds while the guide is visible. The nine-category and tag audit is read-only. See the [NAS upgrade notes](docs/nas-upgrade.md) for production status.
 
 1. [What this is](#what-this-is)
 2. [Where it came from](#where-it-came-from)
@@ -163,7 +163,7 @@ Key design decision: **the website never writes back to Notion**. Notion is the 
 10. **Mobile-first and offline-capable.** Installable PWA with cached static assets, so the handbook still opens on a weak connection.
 11. **Data you own and can move.** Structured JSON plus sync and build scripts can be regenerated, exported and backed up at any time.
 12. **Still just a web page.** One link, no app store, no installation, consistent across iPhone, Android and desktop.
-13. **Real geography, not a globe.** A flat Chiang Mai map with a 50 km boundary, compass, scale bar and true coordinates shows where places actually are — something a globe of decorative clusters cannot do.
+13. **Saved places at their coordinates.** The SVG map places saved locations at their latitude and longitude over a schematic Chiang Mai backdrop.
 14. **A guide map you cannot get lost in.** The map snaps to the nearest café, draws soft district colours with oversized landmark lettering, and replaces free pan/zoom/rotate with four explicit controls — so the map never slides away under your thumb on a phone.
 
 ---
@@ -198,57 +198,13 @@ Key design decision: **the website never writes back to Notion**. Notion is the 
 
 > Place photos in the screenshots come from the public Google Maps cache and are shown for interface demonstration only.
 
-The demo is a static, read-only illustration of why the web version is easier to search and read. It renders the same illustrated guide map as an SVG, including the snap-to-nearest-café focus and the four guide controls; login, submissions, distance filters and the MapLibre GL version live in the full example site. **For privacy, neither the repository nor the demo contains any PIN, invitation code or login credential.**
+The demo is a static, read-only illustration of why the web version is easier to search and read. It renders the same illustrated guide map as an SVG, including the snap-to-nearest-café focus and the four guide controls; login, submissions, distance filters and the interactive SVG map version live in the full example site. **For privacy, neither the repository nor the demo contains any PIN, invitation code or login credential.**
 
 Demo data can be regenerated with `node scripts/build-demo-data.mjs` from `data/places.json` and `data/google-maps-cache.json`.
 
-### The Chiang Mai flat map (50 km boundary)
+### Chiang Mai map
 
-The map view has been switched from a spherical globe to a **flat, north-up map of Chiang Mai**. Every saved place is now drawn at its real coordinates, so "inside the old town / out towards Mae Rim / far to the north" is obvious at a glance instead of being guessed from a cluster of pins on a globe.
-
-<p><img src="docs/screenshots/flat-map-detail-en.png" width="100%" alt="Chiang Mai flat map in the public read-only demo, English"></p>
-
-| Design decision | What it means |
-| --- | --- |
-| Base map | Pure browser-generated SVG: roads, the Ping River, Doi Suthep, green areas and districts are drawn locally with no raster tiles or image fallback |
-| Centre and edges | Centred on the old town at `98.9853°E, 18.7883°N`; the north, south, west and east edges are each 50 km away, forming a 100 x 100 km square |
-| Edge coordinates | North `19.2375°`, south `18.3391°`, west `98.5109°`, east `99.4597°`, printed on the four sides |
-| Orientation and scale | A compass marks N / E / S / W and a metric scale bar shows kilometres; direction labels switch with the UI language |
-| Place markers | All 137 places with coordinates are projected from their **real latitude and longitude** into category-coloured dots or labels; the decorative cluster offsets of the old globe view are gone |
-| 50 km reference circle | A dashed circle shows "50 km from the centre", making it clear when a place is inside the square but outside the radius |
-| Places beyond 50 km | 3 of the 150 places are more than 50 km from the centre: `Guang` (107.5 km), `39 หมู่` (60.0 km) and `Mae Ya Waterfall` (56.6 km). The 2 that fall outside the square are marked with `▲` on the north edge with their distance; the third sits inside the square but outside the dashed circle. Nothing is lost, and the 50 km limit stays intact |
-| Search linkage | Search, category filters and the map share one result set; filtering redraws only the matching places |
-
-The production site (after login) uses a MapLibre GL flat map, while the public demo renders the same boundaries as a static SVG:
-
-<p><img src="docs/screenshots/site-flat-map-en.png" width="100%" alt="Chiang Mai flat map in the production PWA, English"></p>
-
-`scripts/build-flat-map.mjs` generates `public/flat-map-config.js` and `demo/flat-map-config.js` from the same centre, bounds, directions and basemap parameters. Run `npm run map:config` to regenerate both, so the two views can never drift apart.
-
-### The illustrated guide map: no more panning around
-
-The flat map fixed the geography, but it still expected people to drag, pinch and zoom to find things. On a phone that means the map keeps "running away" under your thumb. The map view now behaves like a printed travel-guide spread instead.
-
-<p><img src="docs/screenshots/guide-map-demo-en.png" width="100%" alt="Illustrated guide map in the public read-only demo, English"></p>
-
-| Behaviour | What changed |
-| --- | --- |
-| Visual style | Paper-toned basemap, soft translucent district blobs (Nimman, Chang Phueak, the old city, Night Bazaar, the mountain side), oversized landmark lettering with a white halo and pictogram decorations — modelled on a printed Chiang Mai tourist map |
-| No free roaming | Drag, scroll zoom, rotate, double-click zoom, box zoom and keyboard panning are all disabled. The camera only moves through the explicit controls below, so the map never slides away while you read it |
-| Snap to the nearest café | On load the map finds the café closest to you (or to the city centre when location is unavailable), centres it and zooms to old-town level |
-| `Back to all places` | Clears the snap and every filter, then returns to the full list |
-| `Nearest café` | Re-snaps to the closest café at any time |
-| `What to see nearby` | A category selector scoped to the 3 km around the snapped point, plus "All categories" |
-| `Whole map` | Returns to the 50 km boundary view with compass, scale bar and the beyond-50 km markers |
-| Illustration visibility | The illustrated layer appears at old-town zoom and is hidden at the 50 km overview, so district lettering never piles up into an unreadable cluster |
-
-The production site after login uses the same behaviour with MapLibre GL:
-
-<p><img src="docs/screenshots/site-guide-map-en.png" width="100%" alt="Illustrated guide map in the production PWA, English"></p>
-
-`scripts/build-guide-config.mjs` generates `public/guide-config.js` and `demo/guide-config.js` from one source of truth (district blobs as GeoJSON, landmark labels in four languages, pictograms and snap parameters). Run `npm run guide:config` to regenerate both, so the demo and the live site can never drift apart.
-
----
+The signed-in PWA draws its map with local SVG. Saved pins use real coordinates. Roads, rivers and districts are schematic. The map supports touch drag, pinch zoom, clustering, category filters and optional location access. Photos are shown in place details. The static demo and historical screenshots can differ.
 
 ## Version and updates
 
@@ -349,9 +305,9 @@ Layout: `public/` frontend and localization · `server.mjs` auth and APIs · `sc
 
 ---
 
-## Bot / MausBot 自动导入（v28）
+## Bot / MausBot 接入
 
-两位管理员登录后打开「管理后台 → Bot 自动导入」，可查看接口地址、启用状态、令牌、最近导入记录，并可直接保存/轮换/停用令牌。后台设置的令牌优先于环境变量 `IMPORT_TOKEN`，无需重新部署即可生效。
+管理员或联合创始人打开「管理后台 → Bot 接入」，填写主机备注即可新建独立令牌。复制完整接入资料可取得地址、鉴权方式及接口示例。备注可改，停用按主机生效。详见 [Bot 接入说明](docs/bot-integration.md)。
 
 ```bash
 curl -X POST https://cm.caishen.today/api/bot/places \

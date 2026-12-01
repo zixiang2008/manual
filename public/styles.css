@@ -356,6 +356,8 @@ dialog{background:var(--surface);color:var(--ink)}
 .recent-places h2{margin:0 0 6px;font-size:1rem}
 #recentPlaceList{display:flex;flex-wrap:wrap;gap:6px}
 #recentPlaceList button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+#recentPlacesToggle{margin-top:8px;min-height:44px}
+@media(max-width:480px){#recentPlaceList{display:grid;grid-template-columns:minmax(0,1fr)}#recentPlaceList button{min-height:44px}}
 #recentPlaceList span{font-weight:700;color:var(--green)}
 @media(max-width:620px){
   .admin-dialog{width:calc(100% - 16px);padding:18px 14px}
