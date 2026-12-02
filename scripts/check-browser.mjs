@@ -68,5 +68,32 @@ try {
       if (!(await page.$eval('#detail', node => node.textContent.includes('Browser Updated Fixture')))) throw new Error('Detail failed to show updated name');
       console.log({ botUpdated: true, detailMatches: true, milliseconds: Date.now() - updatedAt });
     }
+    if (process.argv.includes('--manual')) {
+      const viewer = page;
+      await viewer.click('#snapCoffee');
+      await viewer.type('#search', 'Manual Search Outside Fixture');
+      const writerContext = await browser.createBrowserContext();
+      const writer = await writerContext.newPage();
+      await writer.goto(base);
+      await writer.type('#loginUser', 'admin');
+      await writer.type('#loginPin', '1234');
+      await writer.click('#loginForm button[type=submit]');
+      await writer.waitForSelector('#userMenuButton', { visible: true });
+      await writer.click('#userMenuButton');
+      await writer.click('#shareButton');
+      await writer.type('#shareMaps', 'https://www.google.com/maps/place/Manual+Outside/@18.95,99.15,17z');
+      await writer.type('#sharePlaceName', 'Manual Search Outside Fixture');
+      await writer.click('#submitShare');
+      await writer.waitForSelector('#shareResult', { visible: true });
+      await writer.click('#closeShare');
+      await writer.type('#search', 'Manual Search Outside Fixture');
+      await writer.waitForFunction(() => document.querySelector('#cards').textContent.includes('Manual Search Outside Fixture'), { timeout: 2500 });
+      await viewer.bringToFront();
+      const started = Date.now();
+      await viewer.waitForFunction(() => document.querySelector('#count').textContent === '1', { timeout: 7000 });
+      await viewer.click('#searchSubmit');
+      await viewer.waitForFunction(() => !document.querySelector('#listView').hidden && document.querySelector('#cards').textContent.includes('Manual Search Outside Fixture'));
+      console.log({ manualSubmission: true, searchOnWriter: true, searchOnExistingViewer: true, milliseconds: Date.now() - started });
+    }
   } finally { await browser.close(); }
 } finally { server.kill(); }
