@@ -19,6 +19,8 @@ export function proposeCategoryIds(item) {
   const idList = item.categoryIds;
   if (Array.isArray(idList) && idList.length >= 1 && idList.length <= 3 &&
       new Set(idList).size === idList.length && idList.every(id => Object.hasOwn(CATEGORIES, id))) return [...idList];
+  const selected = Object.entries(CATEGORIES).find(([, label]) => label === item.category);
+  if (selected) return [selected[0]];
   const name = [item.name, item.placeName, item.title, item.detailCategory].filter(Boolean).join(' ');
   const group = [item.category, item.reasonTag].filter(Boolean).join(' ');
   const matches = text => classify.filter(([, pattern]) => pattern.test(text)).map(([id]) => id);

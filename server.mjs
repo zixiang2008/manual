@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { shortPlaceName, shortMemoryLabel, detailedCategory, googleNameFromResolvedUrl } from './scripts/place-taxonomy.mjs';
+import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds } from './scripts/standard-place-fields.mjs';
+import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -52,15 +54,31 @@ function allPlaces() {
   const overrides = readJson(placeOverridesPath, {});
   return [...community, ...guide.items].map(item => {
     const place = applyPlaceOverride(item, overrides[item.id]);
-    if (place.maps?.length || place.community || place.suppressMap) return place;
+    const ids = proposeCategoryIds(place);
+    place.categoryIds = ids.length ? ids : ['daily_life'];
+    place.categoryNames = place.categoryIds.map(id => CATEGORIES[id]);
+    place.categoryNeedsReview = !ids.length;
+    const sourceLabels = overrides[item.id]?.tags ?? place.labels ?? (place.community ? [] : place.tags);
+    place.labels = normalizeLegacyTags(Array.isArray(sourceLabels) ? sourceLabels.filter(label => label !== place.category && label !== place.detailCategory) : []);
+    if (place.maps?.length || place.community || place.suppressMap) {
+      if (overrides[item.id]?.mapsUrl) return place;
+      const { links, multi, confirmed } = orderPlaceLinks(place);
+      return { ...place, maps: links, mapNeedsReview: multi && !confirmed };
+    }
     const snapshot = snapshots[item.id];
     const url = snapshot && !snapshot.unavailable && !snapshot.error && normalizeMapsUrl(snapshot.googleMapsUrl);
     if (!url || !url.startsWith('https://') || !new URL(url).pathname.startsWith('/maps/place/')) return place;
+    if (!matchesGoogleResult(place, { id: snapshot.placeId, googleMapsUri: url, displayName: { text: snapshot.name } })) return place;
     return { ...place, maps: [url] };
   });
 }
 /* Whitelist for public share: NEVER expose blocks, tags, memoryKeyword, description, contributor or notes. */
-function sharePublicPlace(item) { const cache = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id] || {}, c = item.contact || {}; const name = item.displayName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
+function snapshotMatchesMap(item, snapshot) {
+  const expected = googlePlaceIdentity(item.maps?.[0]);
+  const observed = googlePlaceIdentity(snapshot?.googleMapsUrl);
+  return !expected || !observed || expected === observed;
+}
+function sharePublicPlace(item) { const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id]; const cache = snapshotMatchesMap(item, snapshot) ? snapshot || {} : {}, c = item.contact || {}; const name = item.displayName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
 function sharePageHtml(place, token, origin) {
   const shareUrl = `${origin}/s/${token}`, ogImage = place.photos.length ? `${origin}/s/${token}/photo/0` : `${origin}/icon.svg`;
   const hours = place.hours.map(line => `<li>${escHtml(line)}</li>`).join('');
@@ -309,7 +327,7 @@ const server = http.createServer(async (req, res) => { try {
     if (!s) return;
     const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] });
     data.items = allPlaces();
-    data.categories = [...new Set([...data.items.map(item => item.category), ...data.categories].filter(Boolean))];
+    data.categories = Object.values(CATEGORIES);
     if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], links: [], restricted: true }));
     const payload = JSON.stringify(data);
     const etag = '"' + createHash('sha256').update(payload).digest('base64url') + '"';
@@ -383,6 +401,9 @@ const server = http.createServer(async (req, res) => { try {
     const displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean), photos = Array.isArray(b.photos) ? b.photos.map(x => String(x).trim()).filter(x => /^(https:\/\/|\/media\/community\/)/.test(x)) : [];
     if (characterCount(displayName) < 1) return json(res, 400, { error: '显示名称不能为空' });
     if (!category) return json(res, 400, { error: '类别不能为空' });
+    if (Object.hasOwn(input, 'tags') && (tags.length > 3 || tags.some(tag => characterCount(tag) > 4))) {
+      return json(res, 400, { error: '最多三个标签，每个最多四个字' });
+    }
     // website / mapsUrl / photos 保留协议与域名白名单（安全项，不可放开）：
     if (website && !safeHttpUrl(website)) return json(res, 400, { error: '官网链接需要是有效的 http(s) 地址' });
     if (mapsUrl && !normalizeMapsUrl(mapsUrl)) return json(res, 400, { error: '地图地址请填写有效的 Google 地图链接' });
@@ -400,16 +421,18 @@ const server = http.createServer(async (req, res) => { try {
     const placeId = decodeURIComponent(livePlaceMatch[1]), item = allPlaces().find(x => x.id === placeId);
     if (!item) return json(res, 404, { error: '地点不存在' });
     if (item.community) return json(res, 200, { available: false, reason: 'community_place' });
-    const browserCache = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[placeId];
+    const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[placeId];
+    const browserCache = snapshotMatchesMap(item, snapshot) ? snapshot : null;
     if (browserCache?.unavailable || browserCache?.error) return json(res, 200, { available: false, reason: browserCache.reason || 'browser_snapshot_unavailable' });
     if (browserCache) return json(res, 200, { available: true, provider: 'Google Maps browser snapshot', place: { id: browserCache.placeId || placeId, displayName: { text: browserCache.name || item.displayName || item.name }, formattedAddress: browserCache.address || null, nationalPhoneNumber: browserCache.phone || null, regularOpeningHours: browserCache.openingHours?.length ? { weekdayDescriptions: browserCache.openingHours } : null, websiteUri: browserCache.website || null, googleMapsUri: browserCache.googleMapsUrl || item.maps?.[0] || null, reservable: browserCache.reservable ?? null, photos: (browserCache.photos || []).slice(0, 3).map(url => ({ url, googleMapsUri: browserCache.googleMapsUrl || item.maps?.[0] || null, authorAttributions: [] })) } });
     if (!googleMapsKey) return json(res, 200, { available: false, reason: 'browser_snapshot_missing' });
     const fieldMask = 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.regularOpeningHours,places.currentOpeningHours,places.websiteUri,places.googleMapsUri,places.photos,places.reservable';
-    const body = { textQuery: `${item.displayName || item.name} Chiang Mai Thailand`, languageCode: String(u.searchParams.get('language') || 'zh-CN').slice(0, 10), regionCode: 'TH', maxResultCount: 1 };
+    const body = { textQuery: `${item.name || item.displayName} Chiang Mai Thailand`, languageCode: String(u.searchParams.get('language') || 'zh-CN').slice(0, 10), regionCode: 'TH', maxResultCount: 1 };
     if (item.location?.lat && item.location?.lng) body.locationBias = { circle: { center: { latitude: item.location.lat, longitude: item.location.lng }, radius: 1500 } };
     const upstream = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': googleMapsKey, 'x-goog-fieldmask': fieldMask }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
     if (!upstream.ok) return json(res, 502, { error: '暂时无法获取 Google 地点信息' });
     const place = (await upstream.json()).places?.[0]; if (!place) return json(res, 200, { available: false, reason: 'place_not_found' });
+    if (!matchesGoogleResult(item, place)) return json(res, 200, { available: false, reason: 'place_identity_unconfirmed' });
     place.photos = (place.photos || []).slice(0, 3).map(photo => ({ name: photo.name, widthPx: photo.widthPx, heightPx: photo.heightPx, authorAttributions: photo.authorAttributions || [], googleMapsUri: photo.googleMapsUri || place.googleMapsUri, flagContentUri: photo.flagContentUri || null }));
     return json(res, 200, { available: true, provider: 'Google Maps', place });
   }

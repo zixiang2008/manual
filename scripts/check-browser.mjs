@@ -46,6 +46,7 @@ try {
       }
       await page.click('#categoryPanel summary');
       if (!(await page.$eval('#categoryPanel', panel => panel.open))) throw new Error('Category panel did not open');
+      if (await page.$$eval('#categories [data-cat] svg', icons => icons.length) !== 9) throw new Error('Expected nine standard categories');
       await page.click('#categoryPanel summary');
       if (await page.$eval('#categoryPanel', panel => panel.open)) throw new Error('Category panel did not collapse');
       await page.evaluate(async () => {

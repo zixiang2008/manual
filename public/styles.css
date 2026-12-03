@@ -357,6 +357,7 @@ dialog{background:var(--surface);color:var(--ink)}
 .home-panel summary{cursor:pointer;line-height:1.4;padding:10px 0;font-weight:700}
 .home-panel summary small{margin-inline-start:.4em;color:var(--ink-soft);font-weight:400}
 .home-panel[open] summary{margin-bottom:6px;border-bottom:1px solid var(--line)}
+.category-glyph{width:1em;height:1em;margin-inline-end:.35em;vertical-align:-.16em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #recentPlaces[open] summary small{display:none}
 .home-choices,#recentPlaceList,.home-place-list{display:flex;flex-wrap:wrap;gap:6px}
 .home-choices button,#recentPlaceList button,.home-place-list button{min-height:44px;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);padding:7px 10px}
