@@ -18,7 +18,7 @@
 
 ## Contents
 
-The v38 candidate adds a recent-place view and checks for NAS updates every five seconds while the guide is visible. The nine-category and tag audit is read-only. See the [NAS upgrade notes](docs/nas-upgrade.md) for production status.
+The v40 candidate opens in list view for first-time visitors. Its home page offers three rotating five-place recommendations, a collapsed recent section with ten places per page, and collapsible category filters. The visible guide checks for NAS updates every five seconds. See the [NAS upgrade notes](docs/nas-upgrade.md) for production status.
 
 1. [What this is](#what-this-is)
 2. [Where it came from](#where-it-came-from)

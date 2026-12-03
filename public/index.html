@@ -8,7 +8,7 @@
   <link rel="canonical" href="https://cm.caishen.today/">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=39">
+  <link rel="stylesheet" href="/styles.css?v=40">
   <title>清迈生活手册</title>
 </head>
 <body>
@@ -59,10 +59,20 @@
         <div id="userMenu" class="menu-popover" hidden><div id="starSummary" class="star-summary"></div><label class="menu-language"><span data-i18n="language">语言</span><select class="language-select"><option value="zh">中文</option><option value="en">English</option><option value="ja">日本語</option><option value="th">ไทย</option></select></label><div class="theme-picker"><span data-i18n="theme">主题风格</span><div class="theme-swatches" role="group" aria-label="Theme"><button type="button" class="theme-swatch" data-theme-option="paper" title="纸感米白 · Paper" aria-label="纸感米白"></button><button type="button" class="theme-swatch" data-theme-option="forest" title="深林夜色 · Forest" aria-label="深林夜色"></button><button type="button" class="theme-swatch" data-theme-option="ocean" title="海岛晴空 · Ocean" aria-label="海岛晴空"></button><button type="button" class="theme-swatch" data-theme-option="sunset" title="暖阳陶土 · Sunset" aria-label="暖阳陶土"></button></div></div><button id="shareButton" data-i18n="sharePlace">分享地点</button><button id="adminButton" hidden data-i18n="adminConsole">管理后台</button><button id="logout" data-i18n="logout">退出登录</button></div>
       </div>
     </header>
-    <section id="recentPlaces" class="recent-places" aria-label="最近新增">
-      <h2>最近 30 天新增 <span id="recentPlaceCount">0</span> 个</h2>
+    <details id="recentPlaces" class="home-panel recent-places">
+      <summary>最近 30 天新增 <span id="recentPlaceCount">0</span> 个 <small>点开查看</small></summary>
       <div id="recentPlaceList"></div>
-      <button type="button" id="recentPlacesToggle" aria-controls="recentPlaceList" hidden>查看全部</button>
+      <button type="button" id="recentPlacesToggle" aria-controls="recentPlaceList" hidden>点更多</button>
+    </details>
+    <section id="homeRecommendations" class="home-panel" aria-labelledby="recommendationHeading">
+      <h2 id="recommendationHeading">今天想做什么？</h2>
+      <div class="home-choices" role="group" aria-label="快速推荐">
+        <button type="button" data-recommend="eat" aria-pressed="false">现在吃什么</button>
+        <button type="button" data-recommend="play" aria-pressed="false">现在玩什么</button>
+        <button type="button" data-recommend="relax" aria-pressed="false">放松一下</button>
+      </div>
+      <p id="recommendationHint" class="muted" aria-live="polite">选一个，看看 5 个地点。再点一次换一组。</p>
+      <div id="recommendationList" class="home-place-list"></div>
     </section>
     <section class="search-wrap">
       <div class="search"><span>⌕</span><input id="search" type="search" enterkeyhint="search" placeholder="搜地点、区域、菜系、标签、备注…" data-i18n-placeholder="searchPlaceholder"><button id="searchSubmit" type="button" data-i18n="searchAction">搜索 ↵</button></div>
@@ -81,17 +91,20 @@
         </label>
         <span id="nearbyStatus" data-i18n="nearbyHint">授权定位后，按距离查看收藏</span>
       </div>
-      <div id="quick" class="quick"><button data-q="宁曼" data-i18n="qNimman">宁曼附近</button><button data-q="家后面" data-i18n="qHome">家附近</button><button data-q="落日" data-i18n="qSunset">看落日</button><button data-q="河边" data-i18n="qRiver">去河边</button><button data-q="Pm" data-i18n="qNight">晚间营业</button></div>
     </section>
-    <nav id="categories" aria-label="分类"></nav>
+    <details id="categoryPanel" class="home-panel">
+      <summary>地点分类与快捷标签 <small id="categoryPanelHint">全部地点</small></summary>
+      <div id="quick" class="quick"><button data-q="宁曼" data-i18n="qNimman">宁曼附近</button><button data-q="家后面" data-i18n="qHome">家附近</button><button data-q="落日" data-i18n="qSunset">看落日</button><button data-q="河边" data-i18n="qRiver">去河边</button><button data-q="Pm" data-i18n="qNight">晚间营业</button></div>
+      <nav id="categories" aria-label="分类"></nav>
+    </details>
     <section class="summary"><p><span id="count">0</span> <span data-i18n="savedPlaces">个收藏地点</span></p><p id="updated"></p></section>
     <div class="view-switch" role="group" aria-label="展示方式">
-      <button type="button" data-view="globe" class="active" aria-pressed="true"><span>◎</span> <span data-i18n="globeMode">平面地图</span></button>
-      <button type="button" data-view="list" aria-pressed="false"><span>☷</span> <span data-i18n="listMode">列表模式</span></button>
+      <button type="button" data-view="list" class="active" aria-pressed="true"><span>☷</span> <span data-i18n="listMode">列表模式</span></button>
+      <button type="button" data-view="globe" aria-pressed="false"><span>◎</span> <span data-i18n="globeMode">平面地图</span></button>
     </div>
 
     <!-- 插画导览地图的受控操作条：不提供自由拖动 / 缩放，只提供这几个明确选项 -->
-    <div class="guide-bar" id="guideBar" aria-label="导览地图选项">
+    <div class="guide-bar" id="guideBar" aria-label="导览地图选项" hidden>
       <button id="backToList" type="button" class="guide-chip guide-chip-all"><span>☷</span><span data-i18n="backAll">返回所有列表</span></button>
       <button id="snapCoffee" type="button" class="guide-chip guide-chip-coffee"><span>☕</span><span data-i18n="snapCoffee">最近的咖啡馆</span></button>
       <label class="guide-chip guide-chip-select"><span class="guide-chip-label" data-i18n="nearbyCategory">这附近看什么</span>
@@ -100,7 +113,7 @@
       <span id="focusNote" class="guide-note" data-i18n="guideHint">地图自动聚焦到最近的咖啡馆，无需拖动或缩放</span>
     </div>
 
-    <section id="globeView">
+    <section id="globeView" hidden>
     <div id="globeStage" class="globe-stage">
     <section class="globe-shell" aria-label="清迈插画导览地图（上下左右各 50 公里）">
       <div class="globe-heading">
@@ -134,11 +147,11 @@
       <div id="outsideList" class="unlocated-list"></div>
     </section>
     </section>
-    <section id="listView" class="list-view" hidden aria-label="地点列表">
+    <section id="listView" class="list-view" aria-label="地点列表">
       <div id="cards" class="cards"></div>
     </section>
     <p id="empty" class="empty" hidden data-i18n="empty">没有找到匹配地点，换个关键词试试。</p>
-    <p class="app-version" id="appVersion">清迈生活手册 · v39 · 数据来自 NAS 标准库 / Notion / Google Maps</p>
+    <p class="app-version" id="appVersion">清迈生活手册 · v40 · 数据来自 NAS 标准库 / Notion / Google Maps</p>
   </div>
 
   <dialog id="detail"><div class="detail-toolbar"><button id="detailShare" class="share-link-button" type="button" hidden>↗ <span data-i18n="shareLink">分享此地点</span></button></div><button id="closeDetail" class="dialog-close" aria-label="关闭">×</button><div id="detailBody"></div></dialog>
@@ -148,6 +161,6 @@
   <script src="/flat-map-config.js?v=33"></script>
   <script src="/guide-config.js?v=33"></script>
   <script src="/vector-map.js?v=33"></script>
-  <script type="module" src="/app.js?v=39"></script>
+  <script type="module" src="/app.js?v=40"></script>
 </body>
 </html>

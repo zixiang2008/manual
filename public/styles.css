@@ -352,12 +352,23 @@ dialog{background:var(--surface);color:var(--ink)}
 .admin-bot-client{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:12px}
 #botBundleText{resize:vertical;display:block;margin:8px 0}
 .activity-panel summary{cursor:pointer;font-weight:700;padding-block:5px}
-.recent-places{margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
-.recent-places h2{margin:0 0 6px;font-size:1rem}
-#recentPlaceList{display:flex;flex-wrap:wrap;gap:6px}
-#recentPlaceList button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+.home-panel{margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.home-panel h2{margin:0 0 6px;font-size:1rem}
+.home-panel summary{cursor:pointer;line-height:1.4;padding:10px 0;font-weight:700}
+.home-panel summary small{margin-inline-start:.4em;color:var(--ink-soft);font-weight:400}
+.home-panel[open] summary{margin-bottom:6px;border-bottom:1px solid var(--line)}
+#recentPlaces[open] summary small{display:none}
+.home-choices,#recentPlaceList,.home-place-list{display:flex;flex-wrap:wrap;gap:6px}
+.home-choices button,#recentPlaceList button,.home-place-list button{min-height:44px;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);padding:7px 10px}
+.home-choices button[aria-pressed=true]{background:var(--green);color:var(--surface)}
+#recommendationHint{margin:8px 0 0}
+.home-place-list:not(:empty){margin-top:8px}
+#guideBar[hidden],#recentPlacesToggle[hidden]{display:none!important}
 #recentPlacesToggle{margin-top:8px;min-height:44px}
-@media(max-width:480px){#recentPlaceList{display:grid;grid-template-columns:minmax(0,1fr)}#recentPlaceList button{min-height:44px}}
+@media(max-width:480px){
+  .view-switch{width:100%;margin-inline:0}
+  #recentPlaceList,.home-place-list{display:grid;grid-template-columns:minmax(0,1fr)}
+}
 #recentPlaceList span{font-weight:700;color:var(--green)}
 @media(max-width:620px){
   .admin-dialog{width:calc(100% - 16px);padding:18px 14px}

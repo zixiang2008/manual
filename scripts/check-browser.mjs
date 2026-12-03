@@ -28,6 +28,43 @@ try {
     await page.type('#loginUser', 'admin');
     await page.type('#loginPin', '1234');
     await Promise.all([page.click('#loginForm button[type=submit]'), page.waitForSelector('#globe svg')]);
+    const home = await page.evaluate(() => ({
+      order: Array.from(document.querySelectorAll('[data-view]'), button => button.dataset.view).join(','),
+      list: !document.querySelector('#listView').hidden,
+      recent: document.querySelector('#recentPlaces').open,
+      categories: document.querySelector('#categoryPanel').open
+    }));
+    if (home.order !== 'list,globe' || !home.list || home.recent || home.categories) throw new Error('Wrong default home layout');
+    if (process.argv.includes('--home')) {
+      for (const theme of ['eat', 'play', 'relax']) {
+        const button = `[data-recommend="${theme}"]`;
+        await page.click(button);
+        const before = await page.$$eval('#recommendationList button', rows => rows.map(row => row.dataset.openPlace));
+        await page.click(button);
+        const after = await page.$$eval('#recommendationList button', rows => rows.map(row => row.dataset.openPlace));
+        if (before.length !== 5 || after.length !== 5 || JSON.stringify(before) === JSON.stringify(after)) throw new Error('Recommendation batch did not refresh: ' + theme);
+      }
+      await page.click('#categoryPanel summary');
+      if (!(await page.$eval('#categoryPanel', panel => panel.open))) throw new Error('Category panel did not open');
+      await page.click('#categoryPanel summary');
+      if (await page.$eval('#categoryPanel', panel => panel.open)) throw new Error('Category panel did not collapse');
+      await page.evaluate(async () => {
+        const write = (url, data) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+        for (let index = 0; index < 12; index++) {
+          const response = await write('/api/contributions', { mapsUrl: `https://www.google.com/maps/place/Home+Smoke+${index}/@18.78,98.99,17z`, placeName: `Home Smoke ${index}`, reasonTag: '朋友推荐', category: '咖啡' });
+          if (!response.ok) throw new Error('Could not add recent items fixture: ' + response.status);
+        }
+      });
+      await page.waitForFunction(() => document.querySelector('#recentPlaceCount').textContent === '12');
+      await page.click('#recentPlaces summary');
+      if (await page.$$eval('#recentPlaceList button', rows => rows.length) !== 10) throw new Error('Initial recent places should show 10 items');
+      await page.click('#recentPlacesToggle');
+      if (await page.$$eval('#recentPlaceList button', rows => rows.length) !== 12) throw new Error('More should reveal remaining items');
+      await page.click('#recentPlaces summary');
+      console.log({ defaultList: true, recommendations: '3 themes × 5', recentPagination: '10 → 12', categoriesToggle: true });
+    }
+    requests.length = 0;
+    await page.click('[data-view="globe"]');
     await new Promise(r => setTimeout(r, 900));
     await page.$eval('#recenterGlobe', node => node.click());
     await page.$eval('#globe', node => node.scrollIntoView({ block: 'center' }));
@@ -63,6 +100,7 @@ try {
       if (update.status !== 200) throw new Error('Bot update failed');
       const updatedAt = Date.now();
       await page.waitForFunction(() => document.querySelector('#recentPlaceList').textContent.includes('Browser Updated Fixture'));
+      await page.click('#recentPlaces summary');
       await page.click('#recentPlaceList button');
       await page.waitForSelector('#detail[open]');
       if (!(await page.$eval('#detail', node => node.textContent.includes('Browser Updated Fixture')))) throw new Error('Detail failed to show updated name');

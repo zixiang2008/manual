@@ -1,15 +1,17 @@
 import { recentPlaces } from './recent-places.js?v=39';
+import { recommendationBatch } from './home-recommendations.js?v=40';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
 let placesRevision = '';
 let recentSignature = '';
-let expandRecent = false;
+let recentLimit = 10;
+const recommendationRounds = new Map();
 
 function renderRecentPlaces() {
   const recent = recentPlaces(data.items);
   $('#recentPlaceCount').textContent = recent.length;
-  const visible = expandRecent ? recent : recent.slice(0, 4);
+  const visible = recent.slice(0, recentLimit);
   const markup = visible.map(item =>
     `<button type="button" data-open-place="${esc(item.id)}"><span>新增</span> ${esc(item.displayName || item.name || item.title)}</button>`
   ).join('') || '<p class="muted">最近 30 天暂无新增地点</p>';
@@ -18,11 +20,40 @@ function renderRecentPlaces() {
     $('#recentPlaceList').innerHTML = markup;
   }
   const toggle = $('#recentPlacesToggle');
-  toggle.hidden = recent.length <= 4;
-  toggle.textContent = expandRecent ? '收起新增地点' : `查看全部 ${recent.length} 个`;
-  toggle.setAttribute('aria-expanded', String(expandRecent));
-  toggle.onclick = () => { expandRecent = !expandRecent; renderRecentPlaces(); };
+  toggle.hidden = recent.length <= recentLimit;
+  toggle.textContent = `点更多 · 还有 ${Math.max(0, recent.length - recentLimit)} 个`;
+  toggle.onclick = () => {
+    const firstNew = visible.length;
+    recentLimit += 10;
+    renderRecentPlaces();
+    $('#recentPlaceList').children[firstNew]?.focus();
+  };
 }
+
+function showRecommendations(theme) {
+  if (!data) return;
+  const round = recommendationRounds.get(theme) || 0;
+  const items = recommendationBatch(data.items, theme, round);
+  recommendationRounds.set(theme, round + 1);
+  document.querySelectorAll('[data-recommend]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.recommend === theme)));
+  $('#recommendationList').innerHTML = items.map(item =>
+    `<button type="button" data-open-place="${esc(item.id)}">${esc(item.name || item.displayName || item.title)}</button>`
+  ).join('');
+  $('#recommendationHint').textContent = items.length === 5
+    ? '点地点看详情，再点上方选项换一组。'
+    : items.length ? `收藏中有 ${items.length} 个相关地点。` : '收藏中暂无相关地点。';
+}
+
+document.querySelector('.home-choices').onclick = event => {
+  const button = event.target.closest('[data-recommend]');
+  if (button) showRecommendations(button.dataset.recommend);
+};
+document.querySelector('#recentPlaces').ontoggle = event => {
+  if (!event.currentTarget.open && recentLimit !== 10 && data) {
+    recentLimit = 10;
+    renderRecentPlaces();
+  }
+};
 
 function watchPlaces() {
   if (watchingPlaces) return;
@@ -68,7 +99,7 @@ const $ = selector => document.querySelector(selector);
 const esc = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rememberedKey = 'cm-remembered-users-v1';
 let globeMap = null, globeReady = false, selectedPlaceId = null, globeMarkers = [], autoTourTimer = null, autoTourDelay = null, autoTourIndex = 0, autoTourEnabled = false;
-let viewMode = localStorage.getItem('cm-view-mode') === 'list' ? 'list' : 'globe';
+let viewMode = localStorage.getItem('cm-view-mode') === 'globe' ? 'globe' : 'list';
 let language = ['zh', 'en', 'ja', 'th'].includes(localStorage.getItem('cm-language')) ? localStorage.getItem('cm-language') : 'zh';
 const themeKey = 'cm-theme-v1', themes = ['paper', 'forest', 'ocean', 'sunset'];
 let theme = themes.includes(localStorage.getItem(themeKey)) ? localStorage.getItem(themeKey) : 'paper';
@@ -182,7 +213,7 @@ $('#detailShare').onclick = () => { if ($('#detailShare').dataset.placeId) openP
 $('#closePublicShare').onclick = () => $('#publicShareDialog').close();
 $('#publicShareDialog').onclick = event => { if (event.target === $('#publicShareDialog')) $('#publicShareDialog').close(); };
 
-function renderCategories() { const cats = ['全部', ...data.categories]; $('#categories').innerHTML = cats.map(c => `<button class="${c === active ? 'active' : ''}" data-cat="${esc(c)}">${esc(c === '全部' ? t('all') : c)}${c === active && c !== '全部' ? ' ×' : ''}</button>`).join(''); $('#categories').onclick = event => { const button = event.target.closest('[data-cat]'); if (!button) return; active = active === button.dataset.cat && active !== '全部' ? '全部' : button.dataset.cat; renderCategories(); render(); }; }
+function renderCategories() { $('#categoryPanelHint').textContent = active === '全部' ? t('all') : active; const cats = ['全部', ...data.categories]; $('#categories').innerHTML = cats.map(c => `<button class="${c === active ? 'active' : ''}" data-cat="${esc(c)}">${esc(c === '全部' ? t('all') : c)}${c === active && c !== '全部' ? ' ×' : ''}</button>`).join(''); $('#categories').onclick = event => { const button = event.target.closest('[data-cat]'); if (!button) return; active = active === button.dataset.cat && active !== '全部' ? '全部' : button.dataset.cat; renderCategories(); render(); }; }
 function distanceKm(a, b) { const rad = n => n * Math.PI / 180, earth = 6371, dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng); const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2; return earth * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)); }
 function filteredItems() { const query = $('#search').value.trim().toLocaleLowerCase(); let list = data.items.filter(x => (query || active === '全部' || x.category === active) && (!query || [x.title, x.displayName, x.name, x.memoryKeyword, x.hint, x.description, x.category, x.address, x.searchText, x.externalId, x.sourceUrl, ...(x.tags || [])].join(' ').toLocaleLowerCase().includes(query))); if (!query && nearbyMode && userLocation) list = list.filter(x => x.location?.lat && x.location?.lng).map(x => ({ ...x, distance: distanceKm(userLocation, x.location) })).filter(x => x.distance <= nearbyRadiusKm).sort((a, b) => a.distance - b.distance);
   const focus = query ? null : guideFocusItems(); if (focus) { const byId = new Map(focus.map(x => [x.id, x.guideDistance])); list = list.filter(x => byId.has(x.id)).sort((a, b) => byId.get(a.id) - byId.get(b.id)); }
@@ -357,7 +388,7 @@ function renderGlobe(list) {
 }
 function tagChips(item) { return `<div class="tag-chips">${(item.tags?.length ? item.tags : [categoryMeta(item.category).short]).slice(0, 2).map(tag => `<span>${esc(tag)}</span>`).join('')}</div>`; }
 function renderList(list) { const canEdit = !!(currentUser?.admin || currentUser?.coAdmin || currentUser?.coFounder); $('#cards').innerHTML = list.map(item => `<article class="card" data-open-place="${esc(item.id)}" tabindex="0">${item.cover ? `<img data-place-image class="card-cover" src="${esc(item.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}<div class="card-body">${tagChips(item)}<h2>${esc(item.displayName || item.name || item.title)}</h2>${item.community ? `<small class="contributor-line">${esc(item.contributor?.name ? t('sharedBy', { name: item.contributor.name }) : t('friendShared'))}</small>` : ''}<p>${esc(item.memoryKeyword || (item.hint && item.hint !== item.name ? item.hint : item.description) || t('fullGuide'))}</p><div class="meta"><span>${esc(distanceLabel(item))}</span>${canEdit ? `<button type="button" class="card-edit-button" data-edit-place="${esc(item.id)}" title="${esc(t('editPlace'))}">✎ ${esc(t('editPlace'))}</button>` : `<span>${esc(t('viewDetail'))}</span>`}</div></div></article>`).join(''); }
-function setView(mode) { viewMode = mode === 'list' ? 'list' : 'globe'; localStorage.setItem('cm-view-mode', viewMode); $('#globeView').hidden = viewMode !== 'globe'; $('#listView').hidden = viewMode !== 'list'; document.querySelectorAll('[data-view]').forEach(button => { const selected = button.dataset.view === viewMode; button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected)); }); if (viewMode === 'globe') { $('#cards').replaceChildren(); setTimeout(() => globeMap?.resize(), 40); } else { renderList(filteredItems()); clearInterval(autoTourTimer); clearTimeout(autoTourDelay); } }
+function setView(mode) { viewMode = mode === 'list' ? 'list' : 'globe'; localStorage.setItem('cm-view-mode', viewMode); $('#globeView').hidden = viewMode !== 'globe'; $('#guideBar').hidden = viewMode !== 'globe'; $('#listView').hidden = viewMode !== 'list'; document.querySelectorAll('[data-view]').forEach(button => { const selected = button.dataset.view === viewMode; button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected)); }); if (viewMode === 'globe') { $('#cards').replaceChildren(); setTimeout(() => globeMap?.resize(), 40); } else { renderList(filteredItems()); clearInterval(autoTourTimer); clearTimeout(autoTourDelay); } }
 function render() { renderRecentPlaces(); const list = filteredItems(); $('#count').textContent = list.length; renderGlobe(list); if (viewMode === 'list') renderList(list); else $('#cards').replaceChildren(); setView(viewMode); scheduleAutoTour(); updateGuideNote(); $('#empty').hidden = !!list.length; }
 document.querySelector('.view-switch').onclick = event => { const button = event.target.closest('[data-view]'); if (button) setView(button.dataset.view); };
 $('#recenterGlobe').onclick = () => { const button = $('#recenterGlobe'); button.classList.remove('rebounding'); void button.offsetWidth; button.classList.add('rebounding'); setTimeout(() => button.classList.remove('rebounding'), 900); if (guideMode === 'focus') { guideMode = 'overview'; guideAnchor = null; guideCategory = ''; $('#nearbyCategory').value = ''; render(); } focusLocations(); };
@@ -570,7 +601,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=39');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=40');
 applyTheme(theme);
 applyLanguage();
 boot();
