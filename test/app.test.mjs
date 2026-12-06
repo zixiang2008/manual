@@ -283,3 +283,23 @@ test('administration stores up to five ordered photos and keeps the cover indepe
   assert.deepEqual(reopened.photoOrder, item.photoOrder);
   assert.equal(reopened.cover, item.cover);
 });
+
+test('Bot and contribution validate the same label and photo limits', async () => {
+  const labels = ['适合带小孩', '周末聚餐', '停车方便', '安静好聊', '周末推荐'];
+  const photos = Array.from({ length: 5 }, (_, index) => `https://example.test/${index}.jpg`);
+  const write = (route, name, fields, headers) => fetch(base + route, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ mapsUrl: `https://www.google.com/maps/place/${name}`, title: name, placeName: name, reasonTag: '推荐', category: '咖啡', ...fields })
+  });
+  const user = { cookie: adminCookie }, bot = { authorization: 'Bearer bot-test-token-123' };
+  assert.equal((await write('/api/contributions', 'TooManyLabels', { labels: [...labels, '第六个'] }, user)).status, 400);
+  assert.equal((await write('/api/bot/places', 'TooManyPhotos', { photos: [...photos, 'https://example.test/six.jpg'] }, bot)).status, 400);
+  for (const [route, name, headers] of [['/api/contributions', 'SharingLabelsFixture', user], ['/api/bot/places', 'BotLabelsFixture', bot]]) {
+    const response = await write(route, name, { labels, photos, coverIndex: 3 }, headers);
+    assert.equal(response.status, 201);
+    const { item } = await response.json();
+    assert.deepEqual(item.labels, labels);
+    assert.deepEqual(item.photoOrder, photos);
+    assert.equal(item.cover, photos[3]);
+  }
+});

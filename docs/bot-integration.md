@@ -32,7 +32,7 @@
 | 读取或修改全局命名 | `GET / POST /api/bot/name-prefixes` | 新建的独立令牌 |
 | 修复历史投稿 | `POST /api/bot/contributions/repair` | 新建的独立令牌 |
 
-修改地点支持部分更新，可传 `displayName`、`memoryKeyword`、`category`、`description`、`tags`、`phone`、`website`、`mapsUrl`、`openingHours` 和 `photos`。Bot 令牌面向手册内容维护，用户权限、邀请码和 Bot 凭据由网页登录管理。
+修改地点支持部分更新，可传 `displayName`、`memoryKeyword`、`category`、`description`、`labels`（旧字段 `tags` 继续支持）、`phone`、`website`、`mapsUrl`、`openingHours` 和 `photos`。新增与修改都支持最多五个搜索标签，每个最多五个字。照片数组最多五张，数组顺序就是详情顺序，`coverIndex` 从 0 开始指定首页封面，省略时选第一张。Bot 令牌面向手册内容维护，用户权限、邀请码和 Bot 凭据由网页登录管理。
 
 鉴权_header 二选一：
 
@@ -66,7 +66,9 @@ X-Bot-Token: <token>
 | `address` | 否 | 地址文本，追加到详情并进入搜索索引 |
 | `reasonTag` / `tag` | 否 | 推荐原因短标签（最多 60 字），缺省取标题或正文前 60 字 |
 | `category` | 否 | 分类，缺省 `推荐` |
-| `photos` | 否 | http(s) 图片 URL 数组，最多 6 张；非 http(s) 会被过滤 |
+| `photos` | 否 | 最多 5 张，按顺序提交 HTTPS 图片或有效的 JPG、PNG、WebP 数据 URL |
+| `coverIndex` | 否 | 按照片数组的顺序从 0 开始指定封面 |
+| `labels` | 否 | 最多 5 个搜索标签，每个最多 5 字 |
 | `sourceUrl` / `url` | 否 | 原文链接（小红书笔记等），仅 http(s)，写入详情溯源 |
 | `externalId` / `id` | 否 | Bot 侧唯一 ID，用于幂等去重（最多 120 字） |
 | `botName` | 否 | 来源 Bot 名称，缺省 `MausBot` |

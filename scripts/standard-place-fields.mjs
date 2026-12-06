@@ -32,8 +32,16 @@ export function proposeCategoryIds(item) {
 export function normalizeLegacyTags(values) {
   if (!Array.isArray(values)) return [];
   return [...new Set(values.filter(value => typeof value === 'string')
-    .map(value => Array.from(value.trim()).slice(0, 4).join(''))
-    .filter(Boolean))].slice(0, 3);
+    .map(value => Array.from(value.trim()).slice(0, 5).join(''))
+    .filter(Boolean))].slice(0, 5);
+}
+
+export function validateLabels(labels = []) {
+  if (!Array.isArray(labels) || labels.length > 5 ||
+      labels.some(label => typeof label !== 'string' || Array.from(label.trim()).length > 5)) {
+    throw new Error('最多五个标签，每个最多五个字');
+  }
+  return normalizeLegacyTags(labels);
 }
 
 export function validateStandardFields(categoryIds, labels = []) {
@@ -41,9 +49,5 @@ export function validateStandardFields(categoryIds, labels = []) {
       new Set(categoryIds).size !== categoryIds.length || categoryIds.some(id => !Object.hasOwn(CATEGORIES, id))) {
     throw new Error('请选择 1–3 个有效且不重复的标准类别');
   }
-  if (!Array.isArray(labels) || labels.length > 3 ||
-      labels.some(label => typeof label !== 'string' || Array.from(label.trim()).length > 4)) {
-    throw new Error('最多三个标签，每个最多四个字');
-  }
-  return { categoryIds: [...categoryIds], labels: normalizeLegacyTags(labels) };
+  return { categoryIds: [...categoryIds], labels: validateLabels(labels) };
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { shortPlaceName, shortMemoryLabel, detailedCategory, googleNameFromResolvedUrl } from './scripts/place-taxonomy.mjs';
-import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds } from './scripts/standard-place-fields.mjs';
+import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } from './scripts/standard-place-fields.mjs';
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
 
@@ -59,8 +59,10 @@ function allPlaces() {
     place.categoryIds = ids.length ? ids : ['daily_life'];
     place.categoryNames = place.categoryIds.map(id => CATEGORIES[id]);
     place.categoryNeedsReview = !ids.length;
-    const sourceLabels = overrides[item.id]?.tags ?? place.labels ?? (place.community ? [] : place.tags);
-    place.labels = normalizeLegacyTags(Array.isArray(sourceLabels) ? sourceLabels.filter(label => label !== place.category && label !== place.detailCategory) : []);
+    const sourceLabels = overrides[item.id]?.tags ?? place.labels;
+    const legacyLabels = (Array.isArray(place.tags) ? place.tags : []).filter(label => label !== place.category && label !== place.detailCategory);
+    place.labels = normalizeLegacyTags(sourceLabels ?? legacyLabels);
+    place.searchText = [place.searchText, ...place.labels].filter(Boolean).join(' ');
     const cached = snapshots[item.id];
     if (!place.photoOrder && cached && !cached.unavailable && !cached.error && matchesGoogleResult(place, {
       id: cached.placeId, googleMapsUri: cached.googleMapsUrl, displayName: { text: cached.name }
@@ -155,8 +157,9 @@ function botBundle(token, label, legacy) {
     'Content-Type: application/json',
     ...paths,
     '新增 JSON 示例：{"mapsUrl":"https://maps.app.goo.gl/实际短链","placeName":"实际店名","title":"实际店名","category":"咖啡"}',
-    '新增必填 mapsUrl 及 title/description 至少一项。可选：placeName、category、address、reasonTag、photos、sourceUrl、externalId。重复地点使用 409 返回的原地点 ID 继续修改。',
-    ...(!legacy ? ['修改 JSON 示例：{"phone":"+66 ...","openingHours":["周一至周五 09:00–18:00"]}', '可修改：displayName、memoryKeyword、category、description、tags、phone、website、mapsUrl、openingHours、photos。未提供的字段保持原值。'] : []),
+    '新增必填 mapsUrl 及 title/description 至少一项。可选：placeName、category、address、reasonTag、labels、photos、coverIndex、sourceUrl、externalId。重复地点使用 409 返回的原地点 ID 继续修改。',
+    '搜索标签 labels 与推荐原因分开，最多五个、每个最多五字。photos 最多五张，数组顺序为详情顺序；coverIndex 从 0 开始指定首页封面。',
+    ...(!legacy ? ['修改 JSON 示例：{"phone":"+66 ...","openingHours":["周一至周五 09:00–18:00"]}', '可修改：displayName、memoryKeyword、category、description、labels、phone、website、mapsUrl、openingHours、photos、coverIndex。未提供的字段保持原值。'] : []),
     ...(!legacy ? ['全局命名 JSON 示例：{"prefixes":["朋友推荐"],"nameOne":"","nameTwo":""}；修复历史投稿无需正文。'] : []),
     '将令牌保存在 Bot 主机的密钥配置中。'
   ].join('\n');
@@ -179,7 +182,7 @@ function contributionItem(row) {
   // 两个自定义名用 ‖ 连接后，再用 @ 拼上地图店名；未配置自定义名时沿用旧的三段式。
   const displayName = storeName ? (custom ? `${custom}@${storeName}` : `${label} // ${storeName} // ${detail}`) : (custom || name);
   const searchText = [custom, label, name, displayName, reason, row.category, detail, row.address, row.description, row.sourceUrl, row.externalId, row.searchText].filter(Boolean).join(' ');
-  return { id: `community-${row.id}`, title: displayName, name, displayName, memoryKeyword: reason, memoryLabel: label, customPrefix: custom, hint: row.description || reason, description: row.description || `朋友推荐：${reason}`, category: row.category, detailCategory: detail, tags: [...new Set([label, detail].filter(Boolean))], cover: row.photos?.[0] || null, images: (row.photos || []).slice(1).map(src => ({ src, caption: '朋友分享照片' })), maps: [row.mapsUrl], links: [], blocks: row.description ? [{ type: 'paragraph', text: row.description }] : [], community: true, location: row.location || mapsUrlCoordinates(row.mapsUrl), address: row.address || '', sourceUrl: row.sourceUrl || '', externalId: row.externalId || '', imported: !!row.imported, provider: row.provider || (row.imported ? 'bot' : ''), searchText, contributedAt: row.createdAt, contributor: row.showSharer ? { name: row.sharerName } : null };
+  return { id: `community-${row.id}`, title: displayName, name, displayName, memoryKeyword: reason, memoryLabel: label, customPrefix: custom, hint: row.description || reason, description: row.description || `朋友推荐：${reason}`, category: row.category, detailCategory: detail, tags: [...new Set([label, detail].filter(Boolean))], labels: row.labels ?? row.tags ?? [], cover: row.photos?.[row.coverIndex ?? 0] || null, photoOrder: row.photos || [], images: (row.photos || []).filter((_, index) => index !== (row.coverIndex ?? 0)).map(src => ({ src, caption: '朋友分享照片' })), maps: [row.mapsUrl], links: [], blocks: row.description ? [{ type: 'paragraph', text: row.description }] : [], community: true, location: row.location || mapsUrlCoordinates(row.mapsUrl), address: row.address || '', sourceUrl: row.sourceUrl || '', externalId: row.externalId || '', imported: !!row.imported, provider: row.provider || (row.imported ? 'bot' : ''), searchText, contributedAt: row.createdAt, contributor: row.showSharer ? { name: row.sharerName } : null };
 }
 // 从地图链接的查询词中提取真实店名：泰文混合名优先保留泰文主名，避免只剩坐标或门牌号。
 function placeNameFromQuery(raw) {
@@ -258,7 +261,9 @@ async function importBotPlace(req, res, b) {
   const category = String(b.category || '推荐').trim().slice(0, 40) || '推荐';
   const externalId = String(b.externalId || b.id || '').trim().slice(0, 120);
   const address = String(b.address || '').trim().slice(0, 240);
-  const photos = (Array.isArray(b.photos) ? b.photos : []).map(x => safeHttpUrl(x)).filter(Boolean).slice(0, 6);
+  let labels, photoEdit;
+  try { labels = validateLabels(b.labels ?? b.tags); photoEdit = parsePhotoEdit(b.photos ?? [], b.coverIndex); }
+  catch (error) { return json(res, 400, { error: error.message }); }
   if (!mapsUrl) return json(res, 400, { error: '请提供有效的 Google 地图链接（mapsUrl）' });
   if (!rawTitle && !rawDesc) return json(res, 400, { error: '请提供文案标题或描述（title / description）' });
   const placeName = String(b.placeName || rawTitle || await resolveMapsPlaceName(mapsUrl, '') || reasonTag).slice(0, 120);
@@ -272,7 +277,7 @@ async function importBotPlace(req, res, b) {
   }
   const id = randomBytes(8).toString('hex'), now = new Date().toISOString();
   const description = [rawDesc || rawTitle, address ? `地址：${address}` : '', sourceUrl ? `原文：${sourceUrl}` : ''].filter(Boolean).join('\n\n');
-  const row = { id, mapsUrl, placeName, address, location: mapsUrlCoordinates(mapsUrl), reasonTag, category, description, showSharer: false, sharerId: 'bot', sharerName: 'MausBot 自动导入', photos, sourceUrl, externalId, status: 'active', createdAt: now, imported: true, provider: 'bot', botName: String(b.botName || 'MausBot').slice(0, 60) };
+  const row = { id, mapsUrl, placeName, address, location: mapsUrlCoordinates(mapsUrl), reasonTag, category, description, showSharer: false, sharerId: 'bot', sharerName: 'MausBot 自动导入', photos: saveContributionPhotos(photoEdit.entries, id), labels, coverIndex: photoEdit.coverIndex, sourceUrl, externalId, status: 'active', createdAt: now, imported: true, provider: 'bot', botName: String(b.botName || 'MausBot').slice(0, 60) };
   rows.push(row); writeJson(contributionsPath, rows);
   const importId = `community-${id}`;
   const item = allPlaces().find(place => place.id === importId);
@@ -289,7 +294,14 @@ async function importBotPlace(req, res, b) {
   return json(res, 201, { ok: true, duplicate: false, importId, item });
 }
 function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
-function saveContributionPhotos(photos, id) { return (Array.isArray(photos) ? photos : []).slice(0, 3).map((value, index) => { const match = String(value || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/); if (!match) throw new Error('照片格式仅支持 JPG、PNG 或 WebP'); const buffer = Buffer.from(match[2], 'base64'); if (!buffer.length || buffer.length > 2.5 * 1024 * 1024) throw new Error('每张照片需小于 2.5MB'); const ext = match[1] === 'jpeg' ? 'jpg' : match[1], filename = `${id}-${index + 1}.${ext}`; fs.writeFileSync(path.join(communityMediaDir, filename), buffer, { mode: 0o600 }); return `/media/community/${filename}`; }); }
+function saveContributionPhotos(entries, id) {
+  return entries.map((photo, index) => {
+    if (photo.url) return photo.url;
+    const filename = `${id}-${index + 1}.${photo.ext}`;
+    fs.writeFileSync(path.join(communityMediaDir, filename), photo.bytes, { mode: 0o600, flag: 'wx' });
+    return '/media/community/' + filename;
+  });
+}
 function serve(res, pathname) { let f = pathname === '/' ? 'index.html' : pathname.slice(1); if (f.includes('..')) return false; const full = path.join(root, 'public', f); if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) return false; const ext = path.extname(full).toLowerCase(); const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }; res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream', 'cache-control': f === 'sw.js' || ext === '.html' ? 'no-cache' : 'public,max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" }); fs.createReadStream(full).pipe(res); return true; }
 
 const server = http.createServer(async (req, res) => { try {
@@ -357,7 +369,10 @@ const server = http.createServer(async (req, res) => { try {
     const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
     const existingRow = rows.find(x => x.status !== 'removed' && normalizeMapsUrl(x.mapsUrl) === mapsUrl), existingGuide = guide.items.find(x => (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
     if (existingRow || existingGuide) { const existing = existingRow ? contributionItem(existingRow) : existingGuide; return json(res, 409, { error: '这个地点已经收藏，不会重复计星', duplicate: true, item: { id: existing.id, displayName: existing.displayName || existing.name || existing.title, category: existing.category || '', community: !!existingRow }, message: '这个地点已经在手册里了，可以直接打开查看或修改。' }); }
-    const id = randomBytes(8).toString('hex'), photos = saveContributionPhotos(b.photos, id), now = new Date().toISOString(), placeName = providedName || await resolveMapsPlaceName(mapsUrl, reasonTag), row = { id, mapsUrl, placeName, address, location: mapsUrlCoordinates(mapsUrl), reasonTag, category, description, showSharer, sharerId: s.u, sharerName: s.account.name, photos, status: 'active', createdAt: now, provider: 'user' };
+    let labels, photoEdit;
+    try { labels = validateLabels(b.labels ?? b.tags); photoEdit = parsePhotoEdit(b.photos ?? [], b.coverIndex); }
+    catch (error) { return json(res, 400, { error: error.message }); }
+    const id = randomBytes(8).toString('hex'), photos = saveContributionPhotos(photoEdit.entries, id), now = new Date().toISOString(), placeName = providedName || await resolveMapsPlaceName(mapsUrl, reasonTag), row = { id, mapsUrl, placeName, address, location: mapsUrlCoordinates(mapsUrl), reasonTag, category, description, showSharer, sharerId: s.u, sharerName: s.account.name, photos, labels, coverIndex: photoEdit.coverIndex, status: 'active', createdAt: now, provider: 'user' };
     rows.push(row); writeJson(contributionsPath, rows);
     const list = users(), account = list.find(x => x.id === s.u); account.stars = Number(account.stars || 0) + 5; let promoted = false; if (account.stars >= 30 && !account.admin && !account.coFounder) { account.admin = true; account.coAdmin = true; account.promotedAt = now; promoted = true; } account.updatedAt = now; writeJson(usersPath, list);
     audit('place_contributed', req, { user: s.u, contributionId: id, category, stars: account.stars, showSharer }); if (promoted) audit('coadmin_promoted', req, { user: s.u, stars: account.stars });
@@ -408,21 +423,25 @@ const server = http.createServer(async (req, res) => { try {
     const displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean);
     if (characterCount(displayName) < 1) return json(res, 400, { error: '显示名称不能为空' });
     if (!category) return json(res, 400, { error: '类别不能为空' });
-    if (Object.hasOwn(input, 'tags') && (tags.length > 3 || tags.some(tag => characterCount(tag) > 4))) {
-      return json(res, 400, { error: '最多三个标签，每个最多四个字' });
+    let labels = tags;
+    if (Object.hasOwn(input, 'tags') || Object.hasOwn(input, 'labels')) {
+      try { labels = validateLabels(input.labels ?? input.tags); }
+      catch (error) { return json(res, 400, { error: error.message }); }
     }
     // website / mapsUrl / photos 保留协议与域名白名单（安全项，不可放开）：
     if (website && !safeHttpUrl(website)) return json(res, 400, { error: '官网链接需要是有效的 http(s) 地址' });
     if (mapsUrl && !normalizeMapsUrl(mapsUrl)) return json(res, 400, { error: '地图地址请填写有效的 Google 地图链接' });
     const now = new Date().toISOString();
-    const fields = { displayName, memoryKeyword, category, description, tags, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours };
-    const updates = client ? Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key))) : fields;
+    const fields = { displayName, memoryKeyword, category, description, tags: labels, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours };
+    const updates = client ? Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key) || key === 'tags' && Object.hasOwn(input, 'labels'))) : fields;
     const row = { ...previous, ...updates, updatedAt: now, updatedBy: s.u, updatedByName: s.account.name };
     const createdPhotos = [];
     try {
-      if (Object.hasOwn(input, 'photos')) {
+      if (Object.hasOwn(input, 'photos') || Object.hasOwn(input, 'coverIndex')) {
         let parsed;
-        try { parsed = parsePhotoEdit(input.photos, input.coverIndex); }
+        const supplied = Object.hasOwn(input, 'photos') ? input.photos :
+          (current.photoOrder || [current.cover, ...(current.images || []).map(photo => photo.src)].filter(Boolean));
+        try { parsed = parsePhotoEdit(supplied, input.coverIndex); }
         catch (error) { return json(res, 400, { error: error.message }); }
         const batch = randomBytes(8).toString('hex');
         row.photos = parsed.entries.map((photo, index) => {

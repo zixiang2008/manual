@@ -124,6 +124,12 @@ try {
       await writer.click('#shareButton');
       await writer.type('#shareMaps', 'https://www.google.com/maps/place/Manual+Outside/@18.95,99.15,17z');
       await writer.type('#sharePlaceName', 'Manual Search Outside Fixture');
+      await writer.type('#shareLabels', '周末聚餐，安静好聊，朋友推荐，停车方便，适合带娃');
+      for (const name of ['first', 'second']) {
+        await writer.type('#shareEditPhotoUrl', `https://example.test/${name}.jpg`);
+        await writer.click('#shareEditPhotoAddUrl');
+      }
+      await writer.click('#shareEditPhotoList [data-photo-action="up"][data-index="1"]');
       await writer.click('#submitShare');
       await writer.waitForSelector('#shareResult', { visible: true });
       await writer.click('#closeShare');
@@ -134,6 +140,10 @@ try {
       await viewer.waitForFunction(() => document.querySelector('#count').textContent === '1', { timeout: 7000 });
       await viewer.click('#searchSubmit');
       await viewer.waitForFunction(() => !document.querySelector('#listView').hidden && document.querySelector('#cards').textContent.includes('Manual Search Outside Fixture'));
+      const shareData = await viewer.evaluate(async () => (await (await fetch('/api/places')).json()).items.find(item => item.name === 'Manual Search Outside Fixture'));
+      if (shareData.labels.length !== 5 || !shareData.photoOrder[0].endsWith('/second.jpg')) throw new Error('Share labels or photo order did not persist');
+      await viewer.click('#cards [data-place-tag="周末聚餐"]');
+      await viewer.waitForFunction(() => document.querySelector('#search').value === '周末聚餐' && document.querySelector('#count').textContent === '1');
       console.log({ manualSubmission: true, searchOnWriter: true, searchOnExistingViewer: true, milliseconds: Date.now() - started });
     }
     if (process.argv.includes('--photos')) {
@@ -155,7 +165,7 @@ try {
       await page.click(`#cards [data-edit-place="${placeId}"]`);
       await page.waitForSelector('#editPhotoFiles');
       await page.type('#editPhotoUrl', 'https://example.test/detail-first.jpg');
-      await page.click('#addEditPhotoUrl');
+      await page.click('#editPhotoAddUrl');
       const fixture = path.join(runtime, 'fixture.png');
       writeFileSync(fixture, png);
       await (await page.$('#editPhotoFiles')).uploadFile(fixture);
