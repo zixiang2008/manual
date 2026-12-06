@@ -303,3 +303,17 @@ test('Bot and contribution validate the same label and photo limits', async () =
     assert.equal(item.cover, photos[3]);
   }
 });
+
+test('place review exposes candidate links and rejects confirmation of stale data', async () => {
+  const headers = { cookie: adminCookie, 'content-type': 'application/json' };
+  const anonymous = await fetch(base + '/api/admin/place-review');
+  assert.equal(anonymous.status, 401);
+  const response = await fetch(base + '/api/admin/place-review', { headers });
+  assert.equal(response.status, 200);
+  const { pending } = await response.json();
+  const row = pending.find(item => item.primary && !item.confirmed);
+  assert.ok(row?.candidates.length);
+  const endpoint = base + '/api/admin/place-review/' + encodeURIComponent(row.id) + '/confirm';
+  assert.equal((await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ fingerprint: 'stale' }) })).status, 409);
+  assert.equal((await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ fingerprint: row.fingerprint }) })).status, 200);
+});

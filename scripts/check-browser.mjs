@@ -64,7 +64,7 @@ try {
       await page.click('#recentPlaces summary');
       console.log({ defaultList: true, recommendations: '3 themes × 5', recentPagination: '10 → 12', categoriesToggle: true });
     }
-    if (!process.argv.includes('--photos')) {
+    if (!process.argv.includes('--photos') && !process.argv.includes('--review')) {
     requests.length = 0;
     await page.click('[data-view="globe"]');
     await new Promise(r => setTimeout(r, 900));
@@ -182,6 +182,24 @@ try {
       }, placeId);
       if (!result.gallery || !result.cover) throw new Error('Gallery order or list cover did not persist');
       console.log({ photoUpload: true, galleryOrder: true, independentCover: true });
+    }
+    if (process.argv.includes('--review')) {
+      page.on('dialog', dialog => dialog.accept());
+      await page.click('#userMenuButton');
+      await page.click('#adminButton');
+      await page.waitForSelector('#placeReviewPanel summary', { visible: true });
+      await page.click('#placeReviewPanel summary');
+      await page.waitForSelector('[data-review-candidate]', { visible: true });
+      const candidate = await page.$eval('[data-review-candidate]', button => button.dataset.reviewCandidate);
+      await page.click('[data-review-candidate]');
+      await page.waitForSelector('#detail[open] #editMaps', { visible: true });
+      if (await page.$eval('#editMaps', field => field.value) !== candidate) throw new Error('Selected Google Maps candidate did not carry over');
+      if (!(await page.$eval('#editStoreName', field => field.value))) throw new Error('Google shop name should be editable');
+      const save = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname.startsWith('/api/places/'));
+      await page.click('#savePlaceEdit');
+      if (!(await save).ok()) throw new Error('Reviewed location did not save');
+      await page.waitForFunction(() => !document.querySelector('#placeEditForm'));
+      console.log({ reviewQueue: true, candidateHandoff: true, editableShopName: true });
     }
   } finally { await browser.close(); }
 } finally { server.kill(); }

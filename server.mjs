@@ -9,6 +9,7 @@ import { shortPlaceName, shortMemoryLabel, detailedCategory, googleNameFromResol
 import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } from './scripts/standard-place-fields.mjs';
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
+import { placeReviewQueue, reviewIdentity } from './scripts/place-review.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -22,6 +23,22 @@ const placeOverridesPath = path.join(runtimeDir, 'place-overrides.json');
 const botSettingsPath = path.join(runtimeDir, 'bot-settings.json');
 const namePrefixesPath = path.join(runtimeDir, 'name-prefixes.json');
 const communityMediaDir = path.join(runtimeDir, 'community-media');
+const reviewPath = path.join(runtimeDir, 'place-review-confirmations.json');
+
+function reviewPhotoStatus(src) {
+  if (!/^\/media\/(?:community\/)?[\w-]+\.(?:jpe?g|png|webp|gif)$/i.test(src)) return 'unverified';
+  const directory = src.startsWith('/media/community/') ? communityMediaDir : path.join(root, 'public', 'media');
+  try {
+    const fd = fs.openSync(path.join(directory, path.basename(src)), 'r');
+    const bytes = Buffer.alloc(12);
+    try { fs.readSync(fd, bytes, 0, bytes.length, 0); } finally { fs.closeSync(fd); }
+    const valid = bytes.subarray(0, 3).toString('hex') === 'ffd8ff' ||
+      bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ||
+      bytes.subarray(0, 3).toString() === 'GIF' ||
+      bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8).toString() === 'WEBP';
+    return valid ? 'local_ok' : 'invalid_local';
+  } catch { return 'invalid_local'; }
+}
 const auditPath = process.env.AUDIT_LOG || path.join(runtimeDir, 'login-audit.ndjson');
 const googleMapsKey = process.env.GOOGLE_MAPS_API_KEY || '';
 // 外部导入令牌（小红书文案转收藏等自动化）。未配置时该端点禁用，安全默认。
@@ -55,6 +72,7 @@ function allPlaces() {
   const overrides = readJson(placeOverridesPath, {});
   return [...community, ...guide.items].map(item => {
     const place = applyPlaceOverride(item, overrides[item.id]);
+    place.mapCandidates = [...new Set([...(place.maps || []), ...(item.maps || [])].filter(Boolean))];
     const ids = proposeCategoryIds(place);
     place.categoryIds = ids.length ? ids : ['daily_life'];
     place.categoryNames = place.categoryIds.map(id => CATEGORIES[id]);
@@ -293,7 +311,7 @@ async function importBotPlace(req, res, b) {
   audit('bot_place_added', req, { contributionId: id, externalId, category, source: !!sourceUrl });
   return json(res, 201, { ok: true, duplicate: false, importId, item });
 }
-function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
+function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, address: override.address ?? item.address, location: Object.hasOwn(override, 'location') ? override.location : item.location, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
 function saveContributionPhotos(entries, id) {
   return entries.map((photo, index) => {
     if (photo.url) return photo.url;
@@ -347,7 +365,7 @@ const server = http.createServer(async (req, res) => { try {
     const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] });
     data.items = allPlaces();
     data.categories = Object.values(CATEGORIES);
-    if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], links: [], restricted: true }));
+    if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], mapCandidates: [], links: [], restricted: true }));
     const payload = JSON.stringify(data);
     const etag = '"' + createHash('sha256').update(payload).digest('base64url') + '"';
     const headers = { etag, 'cache-control': 'private, no-store', 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff' };
@@ -434,6 +452,20 @@ const server = http.createServer(async (req, res) => { try {
     const now = new Date().toISOString();
     const fields = { displayName, memoryKeyword, category, description, tags: labels, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours };
     const updates = client ? Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key) || key === 'tags' && Object.hasOwn(input, 'labels'))) : fields;
+    if (Object.hasOwn(input, 'address')) updates.address = String(input.address || '').trim().slice(0, 240);
+    if (Object.hasOwn(input, 'name')) {
+      const name = String(input.name || '').trim();
+      if (!name || characterCount(name) > 120) return json(res, 400, { error: 'Google 店名需填写 1–120 个字' });
+      updates.name = name;
+    }
+    if (Object.hasOwn(input, 'latitude') || Object.hasOwn(input, 'longitude')) {
+      const lat = String(input.latitude ?? '').trim(), lng = String(input.longitude ?? '').trim();
+      if (lat || lng) {
+        if (!lat || !lng || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng)) ||
+            Math.abs(Number(lat)) > 90 || Math.abs(Number(lng)) > 180) return json(res, 400, { error: '请填写有效的纬度及经度' });
+        updates.location = { lat: Number(lat), lng: Number(lng) };
+      } else updates.location = null;
+    }
     const row = { ...previous, ...updates, updatedAt: now, updatedBy: s.u, updatedByName: s.account.name };
     const createdPhotos = [];
     try {
@@ -501,6 +533,28 @@ const server = http.createServer(async (req, res) => { try {
   if (req.method === 'GET' && u.pathname === '/api/admin/activity') {
     if (!requireAuth(req, res, 'owner')) return;
     return json(res, 200, { audit: auditRows(100) });
+  }
+  if (req.method === 'GET' && u.pathname === '/api/admin/place-review') {
+    if (!requireAuth(req, res, true)) return;
+    const snapshots = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items || {};
+    const items = allPlaces(), confirmations = readJson(reviewPath, {});
+    return json(res, 200, { total: items.length, pending: placeReviewQueue(items, snapshots, confirmations, reviewPhotoStatus) });
+  }
+  const placeReviewMatch = u.pathname.match(/^\/api\/admin\/place-review\/([^/]+)\/confirm$/);
+  if (req.method === 'POST' && placeReviewMatch) {
+    const actor = requireAuth(req, res, true);
+    if (!actor) return;
+    const input = await readBody(req);
+    const item = allPlaces().find(place => place.id === decodeURIComponent(placeReviewMatch[1]));
+    if (!item) return json(res, 404, { error: '地点不存在' });
+    if (!item.maps?.[0]) return json(res, 400, { error: '请先保存正确的地图链接' });
+    const fingerprint = reviewIdentity(item);
+    if (input.fingerprint !== fingerprint) return json(res, 409, { error: '地点资料已更新，请重新打开复核清单' });
+    const confirmations = readJson(reviewPath, {});
+    confirmations[item.id] = { fingerprint, by: actor.u, at: new Date().toISOString() };
+    writeJson(reviewPath, confirmations);
+    audit('place_identity_confirmed', req, { user: actor.u, placeId: item.id });
+    return json(res, 200, { ok: true });
   }
   if (req.method === 'POST' && u.pathname === '/api/admin/bot/clients') {
     const s = requireAuth(req, res, true); if (!s) return;

@@ -352,6 +352,11 @@ dialog{background:var(--surface);color:var(--ink)}
 .admin-bot-client{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:12px}
 #botBundleText{resize:vertical;display:block;margin:8px 0}
 .activity-panel summary{cursor:pointer;font-weight:700;padding-block:5px}
+#placeReviewPanel summary{cursor:pointer;font-weight:700;min-height:40px}
+.place-review-row{overflow-wrap:anywhere;border-top:1px solid var(--line);padding:10px 0}
+.place-review-row p{color:var(--ink-soft);margin:5px 0}
+.place-review-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.place-review-actions button{min-height:40px}
 .edit-photo-panel{min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
 :is(#editPhotoList,#shareEditPhotoList){list-style:none;padding:0;display:grid;gap:8px}
 :is(#editPhotoList,#shareEditPhotoList) li{display:flex;gap:8px;align-items:center;min-width:0}
