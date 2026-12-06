@@ -372,6 +372,11 @@ dialog{background:var(--surface);color:var(--ink)}
 .tag-chips .tag-color-5{background:#e9def7}
 .tag-chips .tag-color-6{background:#ccece9}
 .tag-chips .tag-color-7{background:#e0ead0}
+.tag-chips .place-tag{font-weight:650}
+.tag-chips :is(.tag-color-1,.tag-color-4,.tag-color-7){font-family:Georgia,"Songti SC",serif}
+.tag-chips :is(.tag-color-2,.tag-color-5){font-family:ui-rounded,"PingFang SC",sans-serif}
+.label-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;width:100%}
+.label-slots input{min-width:0;width:100%;box-sizing:border-box}
 .home-panel{margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .home-panel h2{margin:0 0 6px;font-size:1rem}
 .home-panel summary{cursor:pointer;line-height:1.4;padding:10px 0;font-weight:700}

@@ -10,6 +10,7 @@ import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } f
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
 import { placeReviewQueue, reviewIdentity } from './scripts/place-review.mjs';
+import { matchesPlaceQuery } from './public/place-search.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -24,6 +25,8 @@ const botSettingsPath = path.join(runtimeDir, 'bot-settings.json');
 const namePrefixesPath = path.join(runtimeDir, 'name-prefixes.json');
 const communityMediaDir = path.join(runtimeDir, 'community-media');
 const reviewPath = path.join(runtimeDir, 'place-review-confirmations.json');
+const removedPlacesPath = path.join(runtimeDir, 'removed-places.json');
+function removedPlaces() { return readJson(removedPlacesPath, {}); }
 
 function reviewPhotoStatus(src) {
   if (!/^\/media\/(?:community\/)?[\w-]+\.(?:jpe?g|png|webp|gif)$/i.test(src)) return 'unverified';
@@ -70,8 +73,13 @@ function allPlaces() {
   const snapshots = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items || {};
   const community = readJson(contributionsPath, []).filter(row => row.status !== 'removed').map(contributionItem);
   const overrides = readJson(placeOverridesPath, {});
-  return [...community, ...guide.items].map(item => {
+  const removed = removedPlaces();
+  return [...community, ...guide.items].filter(item => !Object.hasOwn(removed, item.id)).map(item => {
     const place = applyPlaceOverride(item, overrides[item.id]);
+    const sourceName = item.name && item.name !== '未命名地点' ? item.name : '';
+    const candidate = overrides[item.id]?.displayName || sourceName || placeNameFromMapsUrl(place.maps?.[0]) || item.title || '';
+    const parts = candidate.split(/\s*\/\/\s*/).filter(Boolean);
+    place.linkName = parts.length >= 3 ? parts[1] : candidate.includes('‖') && candidate.includes('@') ? candidate.slice(candidate.indexOf('@') + 1).trim() : candidate;
     place.mapCandidates = [...new Set([...(place.maps || []), ...(item.maps || [])].filter(Boolean))];
     const ids = proposeCategoryIds(place);
     place.categoryIds = ids.length ? ids : ['daily_life'];
@@ -105,7 +113,7 @@ function snapshotMatchesMap(item, snapshot) {
   const observed = googlePlaceIdentity(snapshot?.googleMapsUrl);
   return !expected || !observed || expected === observed;
 }
-function sharePublicPlace(item) { const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id]; const cache = snapshotMatchesMap(item, snapshot) ? snapshot || {} : {}, c = item.contact || {}; const name = item.displayName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
+function sharePublicPlace(item) { const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id]; const cache = snapshotMatchesMap(item, snapshot) ? snapshot || {} : {}, c = item.contact || {}; const name = item.linkName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
 function sharePageHtml(place, token, origin) {
   const shareUrl = `${origin}/s/${token}`, ogImage = place.photos.length ? `${origin}/s/${token}/photo/0` : `${origin}/icon.svg`;
   const hours = place.hours.map(line => `<li>${escHtml(line)}</li>`).join('');
@@ -286,9 +294,10 @@ async function importBotPlace(req, res, b) {
   if (!rawTitle && !rawDesc) return json(res, 400, { error: '请提供文案标题或描述（title / description）' });
   const placeName = String(b.placeName || rawTitle || await resolveMapsPlaceName(mapsUrl, '') || reasonTag).slice(0, 120);
   const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
-  const byExternal = externalId ? rows.find(x => x.status !== 'removed' && x.externalId === externalId) : null;
-  const byMaps = rows.find(x => x.status !== 'removed' && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
-  const inGuide = guide.items.find(x => (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+  const hidden = removedPlaces();
+  const byExternal = externalId ? rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && x.externalId === externalId) : null;
+  const byMaps = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
+  const inGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
   if (byExternal || byMaps || inGuide) {
     audit('bot_import_duplicate', req, { externalId, mapsUrl });
     return json(res, 409, { error: '这个地点已经收藏，不会重复导入', item: byExternal || byMaps ? contributionItem(byExternal || byMaps) : inGuide });
@@ -353,11 +362,12 @@ const server = http.createServer(async (req, res) => { try {
     const mapsUrl = normalizeMapsUrl(u.searchParams.get('mapsUrl') || u.searchParams.get('url') || '');
     if (!mapsUrl) return json(res, 400, { error: '请填写有效的 Google 地图地址' });
     const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
-    const existingRow = rows.find(x => x.status !== 'removed' && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
-    const existingGuide = guide.items.find(x => (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+    const hidden = removedPlaces();
+    const existingRow = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
+    const existingGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
     if (!existingRow && !existingGuide) return json(res, 200, { duplicate: false });
     const item = existingRow ? contributionItem(existingRow) : existingGuide;
-    return json(res, 200, { duplicate: true, item: { id: item.id, displayName: item.displayName || item.name || item.title, category: item.category || '', community: !!existingRow, maps: item.maps || [] }, reason: existingRow ? '已经由朋友分享过' : '手册中已有这个地点' });
+    return json(res, 200, { duplicate: true, item: { id: item.id, linkName: allPlaces().find(place => place.id === item.id)?.linkName, displayName: item.displayName || item.name || item.title, category: item.category || '', community: !!existingRow, maps: item.maps || [] }, reason: existingRow ? '已经由朋友分享过' : '手册中已有这个地点' });
   }
   if (req.method === 'GET' && u.pathname === '/api/places') {
     const s = requireAuth(req, res);
@@ -385,8 +395,9 @@ const server = http.createServer(async (req, res) => { try {
     if (characterCount(category) < 1 || characterCount(category) > 4) return json(res, 400, { error: '类别需要 1-4 个字' });
     if (characterCount(description) > 500) return json(res, 400, { error: '详细描述请控制在 500 字以内' });
     const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
-    const existingRow = rows.find(x => x.status !== 'removed' && normalizeMapsUrl(x.mapsUrl) === mapsUrl), existingGuide = guide.items.find(x => (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
-    if (existingRow || existingGuide) { const existing = existingRow ? contributionItem(existingRow) : existingGuide; return json(res, 409, { error: '这个地点已经收藏，不会重复计星', duplicate: true, item: { id: existing.id, displayName: existing.displayName || existing.name || existing.title, category: existing.category || '', community: !!existingRow }, message: '这个地点已经在手册里了，可以直接打开查看或修改。' }); }
+    const hidden = removedPlaces();
+    const existingRow = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl), existingGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+    if (existingRow || existingGuide) { const existing = existingRow ? contributionItem(existingRow) : existingGuide; return json(res, 409, { error: '这个地点已经收藏，不会重复计星', duplicate: true, item: { id: existing.id, linkName: allPlaces().find(place => place.id === existing.id)?.linkName, displayName: existing.displayName || existing.name || existing.title, category: existing.category || '', community: !!existingRow }, message: '这个地点已经在手册里了，可以直接打开查看或修改。' }); }
     let labels, photoEdit;
     try { labels = validateLabels(b.labels ?? b.tags); photoEdit = parsePhotoEdit(b.photos ?? [], b.coverIndex); }
     catch (error) { return json(res, 400, { error: error.message }); }
@@ -413,17 +424,30 @@ const server = http.createServer(async (req, res) => { try {
   if (req.method === 'GET' && u.pathname === '/api/bot/places') {
     if (!requireBotToken(req, res, true)) return;
     const query = String(u.searchParams.get('q') || '').trim().toLowerCase();
-    const items = allPlaces().filter(item => !query || [item.id, item.name, item.displayName, item.searchText].some(value => String(value || '').toLowerCase().includes(query)));
+    const items = allPlaces().filter(item => !query || item.id === query || matchesPlaceQuery(item, query));
     return json(res, 200, { items });
   }
   const botEditMatch = u.pathname.match(/^\/api\/bot\/places\/([^/]+)$/);
   const editPlaceMatch = botEditMatch || u.pathname.match(/^\/api\/places\/([^/]+)$/);
+  if (req.method === 'DELETE' && editPlaceMatch && !botEditMatch) {
+    const actor = requireAuth(req, res, true);
+    if (!actor) return;
+    const placeId = decodeURIComponent(editPlaceMatch[1]);
+    const removed = removedPlaces();
+    if (Object.hasOwn(removed, placeId)) return json(res, 200, { ok: true });
+    if (!allPlaces().some(item => item.id === placeId)) return json(res, 404, { error: '地点不存在' });
+    Object.defineProperty(removed, placeId, { enumerable: true, value: { at: new Date().toISOString(), by: actor.u } });
+    writeJson(removedPlacesPath, removed);
+    audit('place_removed', req, { user: actor.u, placeId });
+    return json(res, 200, { ok: true });
+  }
   if (req.method === 'PATCH' && editPlaceMatch) {
     const client = botEditMatch ? requireBotToken(req, res, true) : null;
     if (botEditMatch && !client) return;
     const s = client ? { u: `bot:${client.id}`, account: { name: client.label } } : requireEditor(req, res);
     if (!s) return;
     const placeId = decodeURIComponent(editPlaceMatch[1]), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] }), community = readJson(contributionsPath, []).filter(x => x.status !== 'removed').map(contributionItem), original = [...community, ...guide.items].find(x => x.id === placeId);
+    if (Object.hasOwn(removedPlaces(), placeId)) return json(res, 404, { error: '地点已移除' });
     if (!original) return json(res, 404, { error: '地点不存在' });
     // v27：管理员/联合管理员在网页后台拥有最高编辑权。
     // 放开所有「业务约定」类限制（字数、个数、类别长度、电话/官网长度、照片数量），
@@ -627,7 +651,7 @@ const server = http.createServer(async (req, res) => { try {
     const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (process.env.NODE_ENV === 'production' ? 'https' : 'http');
     const url = `${proto}://${host}/s/${token}`;
     audit('share_link_created', req, { user: s.u, placeId });
-    return json(res, 200, { ok: true, url, title: item.displayName || item.name || item.title || '' });
+    return json(res, 200, { ok: true, url, title: item.linkName || item.name || item.title || '' });
   }
   const sharePhotoMatch = u.pathname.match(/^\/s\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/photo\/(\d+)$/);
   if (req.method === 'GET' && sharePhotoMatch) {

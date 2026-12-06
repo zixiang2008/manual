@@ -317,3 +317,23 @@ test('place review exposes candidate links and rejects confirmation of stale dat
   assert.equal((await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ fingerprint: 'stale' }) })).status, 409);
   assert.equal((await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ fingerprint: row.fingerprint }) })).status, 200);
 });
+
+test('only administrators can remove duplicates and the original submission remains recoverable', async () => {
+  const mapsUrl = 'https://www.google.com/maps/place/Remove+Fixture';
+  const created = await post('/api/contributions', { mapsUrl, placeName: 'Remove Fixture', reasonTag: '推荐', category: '咖啡', labels: ['安静好聊'] }, adminCookie);
+  assert.equal(created.status, 201);
+  const { item } = await created.json();
+  const url = base + '/api/places/' + item.id;
+  const share = await post('/api/places/' + item.id + '/share', {}, adminCookie);
+  const publicPath = new URL((await share.json()).url).pathname;
+  assert.equal((await fetch(url, { method: 'DELETE' })).status, 401);
+  assert.equal((await fetch(url, { method: 'DELETE', headers: { cookie: adminCookie } })).status, 200);
+  assert.equal((await fetch(base + publicPath)).status, 404);
+  const list = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
+  assert.ok(!list.items.some(place => place.id === item.id));
+  const duplicate = await (await fetch(base + '/api/places/duplicate?mapsUrl=' + encodeURIComponent(mapsUrl), { headers: { cookie: adminCookie } })).json();
+  assert.equal(duplicate.duplicate, false);
+  const fs = await import('node:fs');
+  const source = JSON.parse(fs.readFileSync(path.join(runtime, 'place-contributions.json')));
+  assert.ok(source.some(row => 'community-' + row.id === item.id));
+});

@@ -124,7 +124,9 @@ try {
       await writer.click('#shareButton');
       await writer.type('#shareMaps', 'https://www.google.com/maps/place/Manual+Outside/@18.95,99.15,17z');
       await writer.type('#sharePlaceName', 'Manual Search Outside Fixture');
-      await writer.type('#shareLabels', '周末聚餐，安静好聊，朋友推荐，停车方便，适合带娃');
+      for (const [index, label] of ['周末聚餐', '安静好聊', '朋友推荐', '停车方便', '适合带娃'].entries()) {
+        await writer.type(`#shareForm [data-place-label]:nth-child(${index + 1})`, label);
+      }
       for (const name of ['first', 'second']) {
         await writer.type('#shareEditPhotoUrl', `https://example.test/${name}.jpg`);
         await writer.click('#shareEditPhotoAddUrl');
@@ -144,6 +146,15 @@ try {
       if (shareData.labels.length !== 5 || !shareData.photoOrder[0].endsWith('/second.jpg')) throw new Error('Share labels or photo order did not persist');
       await viewer.click('#cards [data-place-tag="周末聚餐"]');
       await viewer.waitForFunction(() => document.querySelector('#search').value === '周末聚餐' && document.querySelector('#count').textContent === '1');
+      await viewer.$eval('#search', field => {
+        field.value = '周末聚餐   Outside';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await viewer.waitForFunction(() => document.querySelector('#count').textContent === '1');
+      await viewer.click('#cards [data-edit-place]');
+      viewer.once('dialog', dialog => dialog.accept());
+      await viewer.click('#removePlaceButton');
+      await viewer.waitForFunction(() => !document.querySelector('#detail').open && document.querySelector('#count').textContent === '0');
       console.log({ manualSubmission: true, searchOnWriter: true, searchOnExistingViewer: true, milliseconds: Date.now() - started });
     }
     if (process.argv.includes('--photos')) {
