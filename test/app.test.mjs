@@ -258,3 +258,28 @@ test('two sessions see revision changes and a Bot record survives service restar
   assert.equal(restarted.status, 200);
   assert.ok((await restarted.json()).items.some(item => item.id === importId && item.name === 'Restart Probe' && item.displayName === 'Restart Probe Updated' && item.contact.phone === '+66 80 000 0101'));
 });
+
+test('administration stores up to five ordered photos and keeps the cover independent', async () => {
+  const id = '309be1e3471d80edbf33fa19cc499166';
+  const url = base + '/api/places/' + id;
+  const fields = { displayName: 'Photo Order Fixture', category: '咖啡' };
+  const upload = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQImWNgAAAAAgABXSKh0wAAAABJRU5ErkJggg==';
+  const photos = ['https://example.test/one.jpg', 'https://example.test/two.jpg', 'https://example.test/three.jpg', 'https://example.test/four.jpg', upload];
+  const patch = body => fetch(url, { method: 'PATCH', headers: { cookie: adminCookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, ...body }) });
+  assert.equal((await patch({ photos: [...photos, 'https://example.test/six.jpg'] })).status, 400);
+  assert.equal((await patch({ photos, coverIndex: 5 })).status, 400);
+  const saved = await patch({ photos, coverIndex: 2 });
+  assert.equal(saved.status, 200);
+  const { item } = await saved.json();
+  assert.deepEqual(item.photoOrder.slice(0, 4), photos.slice(0, 4));
+  assert.equal(item.cover, photos[2]);
+  assert.match(item.photoOrder[4], /-5\.png$/);
+  const media = await fetch(base + item.photoOrder[4], { headers: { cookie: adminCookie } });
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('content-type'), 'image/png');
+  assert.equal((await patch({ phone: '+66 123' })).status, 200);
+  const read = await (await fetch(base + '/api/places', { headers: { cookie: adminCookie } })).json();
+  const reopened = read.items.find(place => place.id === id);
+  assert.deepEqual(reopened.photoOrder, item.photoOrder);
+  assert.equal(reopened.cover, item.cover);
+});

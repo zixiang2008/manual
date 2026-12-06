@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { shortPlaceName, shortMemoryLabel, detailedCategory, googleNameFromResolvedUrl } from './scripts/place-taxonomy.mjs';
 import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds } from './scripts/standard-place-fields.mjs';
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
+import { parsePhotoEdit } from './scripts/place-photos.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -60,6 +61,12 @@ function allPlaces() {
     place.categoryNeedsReview = !ids.length;
     const sourceLabels = overrides[item.id]?.tags ?? place.labels ?? (place.community ? [] : place.tags);
     place.labels = normalizeLegacyTags(Array.isArray(sourceLabels) ? sourceLabels.filter(label => label !== place.category && label !== place.detailCategory) : []);
+    const cached = snapshots[item.id];
+    if (!place.photoOrder && cached && !cached.unavailable && !cached.error && matchesGoogleResult(place, {
+      id: cached.placeId, googleMapsUri: cached.googleMapsUrl, displayName: { text: cached.name }
+    })) {
+      place.photoSuggestions = (cached.photos || []).map(safeHttpUrl).filter(url => url?.startsWith('https://')).slice(0, 2);
+    }
     if (place.maps?.length || place.community || place.suppressMap) {
       if (overrides[item.id]?.mapsUrl) return place;
       const { links, multi, confirmed } = orderPlaceLinks(place);
@@ -281,7 +288,7 @@ async function importBotPlace(req, res, b) {
   audit('bot_place_added', req, { contributionId: id, externalId, category, source: !!sourceUrl });
   return json(res, 201, { ok: true, duplicate: false, importId, item });
 }
-function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || []; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: photos.length ? photos[0] : item.cover, images: photos.length ? photos.slice(1).map(src => ({ src, caption: '社区维护照片' })) : item.images, contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
+function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
 function saveContributionPhotos(photos, id) { return (Array.isArray(photos) ? photos : []).slice(0, 3).map((value, index) => { const match = String(value || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/); if (!match) throw new Error('照片格式仅支持 JPG、PNG 或 WebP'); const buffer = Buffer.from(match[2], 'base64'); if (!buffer.length || buffer.length > 2.5 * 1024 * 1024) throw new Error('每张照片需小于 2.5MB'); const ext = match[1] === 'jpeg' ? 'jpg' : match[1], filename = `${id}-${index + 1}.${ext}`; fs.writeFileSync(path.join(communityMediaDir, filename), buffer, { mode: 0o600 }); return `/media/community/${filename}`; }); }
 function serve(res, pathname) { let f = pathname === '/' ? 'index.html' : pathname.slice(1); if (f.includes('..')) return false; const full = path.join(root, 'public', f); if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) return false; const ext = path.extname(full).toLowerCase(); const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }; res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream', 'cache-control': f === 'sw.js' || ext === '.html' ? 'no-cache' : 'public,max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" }); fs.createReadStream(full).pipe(res); return true; }
 
@@ -398,7 +405,7 @@ const server = http.createServer(async (req, res) => { try {
       phone: current.contact?.phone, website: current.contact?.website, openingHours: current.contact?.openingHours,
       ...previous, ...input
     } : input;
-    const displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean), photos = Array.isArray(b.photos) ? b.photos.map(x => String(x).trim()).filter(x => /^(https:\/\/|\/media\/community\/)/.test(x)) : [];
+    const displayName = String(b.displayName ?? '').trim(), memoryKeyword = String(b.memoryKeyword ?? '').trim(), category = String(b.category ?? '').trim(), description = String(b.description ?? '').trim(), phone = String(b.phone ?? '').trim(), website = String(b.website ?? '').trim(), mapsUrl = String(b.mapsUrl ?? '').trim(), openingHours = Array.isArray(b.openingHours) ? b.openingHours.map(x => String(x).trim()).filter(Boolean) : String(b.openingHours ?? '').split('\n').map(x => x.trim()).filter(Boolean), tags = Array.isArray(b.tags) ? b.tags.map(x => String(x).trim()).filter(Boolean) : String(b.tags ?? '').split(/[,，]/).map(x => x.trim()).filter(Boolean);
     if (characterCount(displayName) < 1) return json(res, 400, { error: '显示名称不能为空' });
     if (!category) return json(res, 400, { error: '类别不能为空' });
     if (Object.hasOwn(input, 'tags') && (tags.length > 3 || tags.some(tag => characterCount(tag) > 4))) {
@@ -408,10 +415,34 @@ const server = http.createServer(async (req, res) => { try {
     if (website && !safeHttpUrl(website)) return json(res, 400, { error: '官网链接需要是有效的 http(s) 地址' });
     if (mapsUrl && !normalizeMapsUrl(mapsUrl)) return json(res, 400, { error: '地图地址请填写有效的 Google 地图链接' });
     const now = new Date().toISOString();
-    const fields = { displayName, memoryKeyword, category, description, tags, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours, photos };
+    const fields = { displayName, memoryKeyword, category, description, tags, phone, website: website ? safeHttpUrl(website) : '', mapsUrl: mapsUrl ? normalizeMapsUrl(mapsUrl) : '', openingHours };
     const updates = client ? Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key))) : fields;
     const row = { ...previous, ...updates, updatedAt: now, updatedBy: s.u, updatedByName: s.account.name };
-    overrides[placeId] = row; writeJson(placeOverridesPath, overrides); audit('place_display_updated', req, { user: s.u, placeId, category });
+    const createdPhotos = [];
+    try {
+      if (Object.hasOwn(input, 'photos')) {
+        let parsed;
+        try { parsed = parsePhotoEdit(input.photos, input.coverIndex); }
+        catch (error) { return json(res, 400, { error: error.message }); }
+        const batch = randomBytes(8).toString('hex');
+        row.photos = parsed.entries.map((photo, index) => {
+          if (photo.url) return photo.url;
+          const filename = `${batch}-${index + 1}.${photo.ext}`;
+          const full = path.join(communityMediaDir, filename);
+          fs.writeFileSync(full, photo.bytes, { mode: 0o600, flag: 'wx' });
+          createdPhotos.push(full);
+          return '/media/community/' + filename;
+        });
+        row.coverIndex = parsed.coverIndex;
+        row.photoOrderVersion = 1;
+      }
+      overrides[placeId] = row;
+      writeJson(placeOverridesPath, overrides);
+    } catch (error) {
+      for (const full of createdPhotos) { try { fs.unlinkSync(full); } catch {} }
+      throw error;
+    }
+    audit('place_display_updated', req, { user: s.u, placeId, category });
     return json(res, 200, { ok: true, item: applyPlaceOverride(original, row) });
   }
   const livePlaceMatch = u.pathname.match(/^\/api\/places\/([^/]+)\/live$/);
@@ -512,7 +543,7 @@ const server = http.createServer(async (req, res) => { try {
   if (req.method === 'PATCH' && statusMatch) { const s = requireAuth(req, res, 'owner'); if (!s) return; const id = decodeURIComponent(statusMatch[1]), b = await readBody(req), status = String(b.status || ''); if (!['active', 'restricted', 'disabled'].includes(status)) return json(res, 400, { error: '无效状态' }); const list = users(), target = list.find(x => x.id === id); if (!target) return json(res, 404, { error: '用户不存在' }); if (target.id === s.u && status !== 'active') return json(res, 400, { error: '不能限制或停用当前管理员账户' }); target.status = status; target.updatedAt = new Date().toISOString(); writeJson(usersPath, list); audit('user_status_changed', req, { user: s.u, target: id, status }); return json(res, 200, { user: publicUser(target) }); }
   const roleMatch = u.pathname.match(/^\/api\/admin\/users\/([^/]+)\/admin$/);
   if (req.method === 'PATCH' && roleMatch) { const s = requireAuth(req, res, 'owner'); if (!s) return; const id = decodeURIComponent(roleMatch[1]), b = await readBody(req), role = b.role ?? (b.admin === true ? 'admin' : 'member'), makeAdmin = role === 'admin', list = users(), target = list.find(x => x.id === id); if (!['admin', 'coFounder', 'member'].includes(role)) return json(res, 400, { error: '无效角色' }); if (!target) return json(res, 404, { error: '用户不存在' }); if (target.id === s.u && !makeAdmin) return json(res, 400, { error: '不能取消当前管理员自己的权限' }); target.admin = makeAdmin; target.coFounder = role === 'coFounder'; if (!makeAdmin) target.coAdmin = false; target.updatedAt = new Date().toISOString(); writeJson(usersPath, list); audit('user_admin_changed', req, { user: s.u, target: id, admin: makeAdmin, role }); return json(res, 200, { user: publicUser(target) }); }
-  if (req.method === 'GET' && u.pathname.startsWith('/media/community/')) { const s = requireAuth(req, res); if (!s) return; const filename = path.basename(u.pathname), full = path.join(communityMediaDir, filename); if (!/^[a-f0-9]{16}-[1-3]\.(jpg|png|webp)$/.test(filename) || !fs.existsSync(full)) return json(res, 404, { error: '照片不存在' }); const ext = path.extname(filename), type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'; res.writeHead(200, { 'content-type': type, 'cache-control': 'private,max-age=86400', 'x-content-type-options': 'nosniff' }); fs.createReadStream(full).pipe(res); return; }
+  if (req.method === 'GET' && u.pathname.startsWith('/media/community/')) { const s = requireAuth(req, res); if (!s) return; const filename = path.basename(u.pathname), full = path.join(communityMediaDir, filename); if (!/^[a-f0-9]{16}-[1-5]\.(jpg|png|webp)$/.test(filename) || !fs.existsSync(full)) return json(res, 404, { error: '照片不存在' }); const ext = path.extname(filename), type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'; res.writeHead(200, { 'content-type': type, 'cache-control': 'private,max-age=86400', 'x-content-type-options': 'nosniff' }); fs.createReadStream(full).pipe(res); return; }
   /* v25 — public share links: signed URL, no login, whitelisted fields only */
   if (req.method === 'POST' && /^\/api\/places\/[^/]+\/share$/.test(u.pathname)) {
     const s = requireAuth(req, res); if (!s) return;

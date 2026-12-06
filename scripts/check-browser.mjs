@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -64,6 +64,7 @@ try {
       await page.click('#recentPlaces summary');
       console.log({ defaultList: true, recommendations: '3 themes × 5', recentPagination: '10 → 12', categoriesToggle: true });
     }
+    if (!process.argv.includes('--photos')) {
     requests.length = 0;
     await page.click('[data-view="globe"]');
     await new Promise(r => setTimeout(r, 900));
@@ -86,6 +87,7 @@ try {
     const forbidden = requests.filter(request => /\.(png|jpe?g|webp|gif|mp4)(?:\?|$)/i.test(request.url) || /tile\.openstreetmap|maplibre/i.test(request.url));
     console.log(JSON.stringify({ viewport: `${width}x844@3`, state, touchClusterExpanded: tapped !== before, zoomChanged: tapped !== after, forbiddenRequests: forbidden, pageErrors: errors }, null, 2));
     if (!state.svg || state.renderer !== 'svg-code-only' || !(state.clusters + state.pins) || state.overflow || tapped === after || forbidden.length || errors.length) throw new Error('mobile smoke verification failed');
+    }
     if (process.argv.includes('--recent')) {
       const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'admin', pin: '1234' }) });
       const client = await fetch(base + '/api/admin/bot/clients', { method: 'POST', headers: { cookie: login.headers.get('set-cookie'), 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Isolated smoke fixture' }) });
@@ -133,6 +135,43 @@ try {
       await viewer.click('#searchSubmit');
       await viewer.waitForFunction(() => !document.querySelector('#listView').hidden && document.querySelector('#cards').textContent.includes('Manual Search Outside Fixture'));
       console.log({ manualSubmission: true, searchOnWriter: true, searchOnExistingViewer: true, milliseconds: Date.now() - started });
+    }
+    if (process.argv.includes('--photos')) {
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lN0AAAAASUVORK5CYII=', 'base64');
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        if (request.url() === 'https://example.test/detail-first.jpg') return request.respond({ contentType: 'image/png', body: png });
+        return request.continue();
+      });
+      const placeId = await page.evaluate(async () => {
+        const response = await fetch('/api/contributions', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mapsUrl: 'https://www.google.com/maps/place/Photo+Editor+Fixture/@18.79,98.99,17z', placeName: 'Photo Editor Fixture', reasonTag: '朋友推荐', category: '咖啡' }) });
+        if (!response.ok) throw new Error('Cannot create photo fixture: ' + response.status);
+        return (await response.json()).item.id;
+      });
+      await page.type('#search', 'Photo Editor Fixture');
+      await page.click('#searchSubmit');
+      await page.waitForSelector(`#cards [data-open-place="${placeId}"]`);
+      await page.click(`#cards [data-edit-place="${placeId}"]`);
+      await page.waitForSelector('#editPhotoFiles');
+      await page.type('#editPhotoUrl', 'https://example.test/detail-first.jpg');
+      await page.click('#addEditPhotoUrl');
+      const fixture = path.join(runtime, 'fixture.png');
+      writeFileSync(fixture, png);
+      await (await page.$('#editPhotoFiles')).uploadFile(fixture);
+      await page.waitForFunction(() => document.querySelectorAll('#editPhotoList img').length === 2);
+      await page.click('[data-photo-action="cover"][data-index="1"]');
+      await page.click('[data-photo-action="up"][data-index="1"]');
+      await page.click('[data-photo-action="down"][data-index="0"]');
+      await page.click('#savePlaceEdit');
+      await page.waitForSelector('#detail .gallery img');
+      const result = await page.evaluate(id => {
+        const current = [...document.querySelectorAll('#detail .gallery img')].map(image => image.getAttribute('src'));
+        const cover = document.querySelector(`#cards [data-open-place="${id}"] img`)?.getAttribute('src');
+        return { gallery: current.length === 2 && current[0].endsWith('/detail-first.jpg') && current[1].startsWith('/media/community/'), cover: cover === current[1] };
+      }, placeId);
+      if (!result.gallery || !result.cover) throw new Error('Gallery order or list cover did not persist');
+      console.log({ photoUpload: true, galleryOrder: true, independentCover: true });
     }
   } finally { await browser.close(); }
 } finally { server.kill(); }

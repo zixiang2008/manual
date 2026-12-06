@@ -352,6 +352,13 @@ dialog{background:var(--surface);color:var(--ink)}
 .admin-bot-client{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:12px}
 #botBundleText{resize:vertical;display:block;margin:8px 0}
 .activity-panel summary{cursor:pointer;font-weight:700;padding-block:5px}
+.edit-photo-panel{min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
+#editPhotoList{list-style:none;padding:0;display:grid;gap:8px}
+#editPhotoList li{display:flex;gap:8px;align-items:center;min-width:0}
+#editPhotoList img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.edit-photo-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.edit-photo-controls span{flex-basis:100%;font-weight:700}
+.edit-photo-controls button,#addEditPhotoUrl{min-height:40px}
 .home-panel{margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .home-panel h2{margin:0 0 6px;font-size:1rem}
 .home-panel summary{cursor:pointer;line-height:1.4;padding:10px 0;font-weight:700}
