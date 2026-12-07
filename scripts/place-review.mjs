@@ -9,7 +9,9 @@ export function reviewMapKey(link) {
     if (cid) return 'cid:' + BigInt('0x' + cid);
     if (/^\d+$/.test(url.searchParams.get('cid') || '')) return 'cid:' + BigInt(url.searchParams.get('cid'));
     if (url.searchParams.has('query_place_id')) return 'place:' + url.searchParams.get('query_place_id');
-    return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/$/, '') + (url.searchParams.has('q') ? '?q=' + url.searchParams.get('q') : '');
+    const query = url.searchParams.get('q') || url.searchParams.get('query');
+    return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/$/, '') +
+      (query ? '?q=' + query.trim().normalize('NFKC').toLowerCase() : '');
   } catch { return ''; }
 }
 

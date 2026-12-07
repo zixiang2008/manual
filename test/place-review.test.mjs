@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeReviewQueue, reviewIdentity } from '../scripts/place-review.mjs';
+import { placeReviewQueue, reviewIdentity, reviewMapKey } from '../scripts/place-review.mjs';
 
 test('identical store names at different addresses and multiple links are numbered for review', () => {
   const a = { id: 'a', name: 'Same Cafe', maps: ['https://maps.app.goo.gl/one', 'https://maps.app.goo.gl/two'] };
@@ -32,4 +32,10 @@ test('verified remote photos count once per image and articles skip venue checks
   assert.ok(same[0].reasons.includes('不足两张已验证照片'));
   const different = placeReviewQueue([place], {}, {}, src => 'remote_ok:' + src);
   assert.ok(!different[0].reasons.includes('不足两张已验证照片'));
+});
+
+test('different Google Maps search queries have distinct review keys', () => {
+  const base = 'https://www.google.com/maps/search/?api=1&query=';
+  assert.notEqual(reviewMapKey(base + 'Chiang+Mai+Cafe'), reviewMapKey(base + 'Chiang+Mai+Gym'));
+  assert.equal(reviewMapKey(base + 'Chiang+Mai+Cafe'), reviewMapKey(base + 'Chiang%20Mai%20Cafe'));
 });
