@@ -1,6 +1,7 @@
 import { recentPlaces } from './recent-places.js?v=39';
-import { matchesPlaceQuery } from './place-search.js?v=45';
-import { recommendationBatch } from './home-recommendations.js?v=45';
+import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=46';
+import { matchesPlaceQuery } from './place-search.js?v=46';
+import { recommendationBatch } from './home-recommendations.js?v=46';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
@@ -546,14 +547,40 @@ function attachPhotoEditor(item, form = $('#placeEditForm')) {
     } catch (error) { panelError.textContent = error.message || '无法读取图片'; }
     finally { state.uploading = false; save.disabled = false; sync(); }
   };
-  addUrl.onclick = () => {
+  addUrl.onclick = async () => {
     const field = urlInput;
     panelError.textContent = '';
     if (state.uploading || state.photos.length >= 5) return;
     try {
       const url = new URL(field.value.trim());
       if (url.protocol !== 'https:' || url.username || url.password) throw new Error('请输入有效的 HTTPS 图片地址');
-      add(url.href);
+      const googleSource = googlePhotoSource(url.href);
+      if (!googleSource && isGoogleMapsPage(url.href)) throw new Error('这是 Google 地图页面链接。请在照片上选择「复制图片地址」。');
+      if (googleSource) {
+        const save = form.querySelector('[type="submit"]');
+        state.uploading = picker.disabled = addUrl.disabled = save.disabled = true;
+        try {
+          const image = new Image();
+          image.referrerPolicy = 'no-referrer';
+          image.src = googleSource;
+          let timeout;
+          try {
+            await Promise.race([image.decode(), new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error()), 8000);
+            })]);
+          } catch {
+            throw new Error('无法读取这张 Google 照片。请打开原照片重新复制图片地址，或从设备上传。');
+          } finally {
+            clearTimeout(timeout);
+          }
+        } finally {
+          state.uploading = false;
+          save.disabled = false;
+          sync();
+        }
+      }
+      if (!form.isConnected) return;
+      add(googleSource || url.href);
       field.value = '';
     } catch (error) { panelError.textContent = error.message; }
   };
@@ -797,7 +824,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=45');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=46');
 applyTheme(theme);
 applyLanguage();
 boot();

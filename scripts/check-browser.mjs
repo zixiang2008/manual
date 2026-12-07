@@ -161,7 +161,7 @@ try {
       const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lN0AAAAASUVORK5CYII=', 'base64');
       await page.setRequestInterception(true);
       page.on('request', request => {
-        if (request.url() === 'https://example.test/detail-first.jpg') return request.respond({ contentType: 'image/png', body: png });
+        if (request.url() === 'https://lh3.googleusercontent.com/geougc/PhotoFixture=w1200-h900-no') return request.respond({ contentType: 'image/png', body: png });
         return request.continue();
       });
       const placeId = await page.evaluate(async () => {
@@ -175,8 +175,13 @@ try {
       await page.waitForSelector(`#cards [data-open-place="${placeId}"]`);
       await page.click(`#cards [data-edit-place="${placeId}"]`);
       await page.waitForSelector('#editPhotoFiles');
-      await page.type('#editPhotoUrl', 'https://example.test/detail-first.jpg');
+      await page.type('#editPhotoUrl', 'https://www.google.com/maps/place/PhotoFixture');
       await page.click('#editPhotoAddUrl');
+      await page.waitForFunction(() => document.querySelector('#editPhotoError').textContent.includes('复制图片地址'));
+      await page.$eval('#editPhotoUrl', input => { input.value = ''; });
+      await page.type('#editPhotoUrl', 'https://lh3.googleusercontent.com/geougc/PhotoFixture=w300-h200-no-rw');
+      await page.click('#editPhotoAddUrl');
+      await page.waitForFunction(() => document.querySelector('#editPhotoList img')?.naturalWidth > 0);
       const fixture = path.join(runtime, 'fixture.png');
       writeFileSync(fixture, png);
       await (await page.$('#editPhotoFiles')).uploadFile(fixture);
@@ -189,7 +194,7 @@ try {
       const result = await page.evaluate(id => {
         const current = [...document.querySelectorAll('#detail .gallery img')].map(image => image.getAttribute('src'));
         const cover = document.querySelector(`#cards [data-open-place="${id}"] img`)?.getAttribute('src');
-        return { gallery: current.length === 2 && current[0].endsWith('/detail-first.jpg') && current[1].startsWith('/media/community/'), cover: cover === current[1] };
+        return { gallery: current.length === 2 && current[0].endsWith('/geougc/PhotoFixture=w1200-h900-no') && current[1].startsWith('/media/community/'), cover: cover === current[1] };
       }, placeId);
       if (!result.gallery || !result.cover) throw new Error('Gallery order or list cover did not persist');
       console.log({ photoUpload: true, galleryOrder: true, independentCover: true });

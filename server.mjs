@@ -10,6 +10,7 @@ import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } f
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
 import { placeReviewQueue, reviewIdentity } from './scripts/place-review.mjs';
+import { googlePhotoSource } from './public/google-photo.js';
 import { matchesPlaceQuery } from './public/place-search.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -89,6 +90,9 @@ function allPlaces() {
     const legacyLabels = (Array.isArray(place.tags) ? place.tags : []).filter(label => label !== place.category && label !== place.detailCategory);
     place.labels = normalizeLegacyTags(sourceLabels ?? legacyLabels);
     place.searchText = [place.searchText, ...place.labels].filter(Boolean).join(' ');
+    if (place.cover) place.cover = googlePhotoSource(place.cover) || place.cover;
+    if (place.images) place.images = place.images.map(photo => ({ ...photo, src: googlePhotoSource(photo.src) || photo.src }));
+    if (place.photoOrder) place.photoOrder = place.photoOrder.map(src => googlePhotoSource(src) || src);
     const cached = snapshots[item.id];
     if (!place.photoOrder && cached && !cached.unavailable && !cached.error && matchesGoogleResult(place, {
       id: cached.placeId, googleMapsUri: cached.googleMapsUrl, displayName: { text: cached.name }
