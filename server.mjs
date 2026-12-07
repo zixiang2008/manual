@@ -10,6 +10,7 @@ import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } f
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
 import { placeReviewQueue, reviewIdentity } from './scripts/place-review.mjs';
+import { applyMapSplit } from './scripts/place-map-splits.mjs';
 import { simplifyPlaceContent } from './scripts/simplify-place-content.mjs';
 import { googlePhotoSource } from './public/google-photo.js';
 import { matchesPlaceQuery } from './public/place-search.js';
@@ -27,6 +28,7 @@ const botSettingsPath = path.join(runtimeDir, 'bot-settings.json');
 const namePrefixesPath = path.join(runtimeDir, 'name-prefixes.json');
 const communityMediaDir = path.join(runtimeDir, 'community-media');
 const reviewPath = path.join(runtimeDir, 'place-review-confirmations.json');
+const mapSplitsPath = path.join(runtimeDir, 'place-map-splits.json');
 const verifiedPhotosPath = path.join(runtimeDir, 'verified-place-photos.json');
 const removedPlacesPath = path.join(runtimeDir, 'removed-places.json');
 function removedPlaces() { return readJson(removedPlacesPath, {}); }
@@ -82,13 +84,16 @@ function allPlaces() {
   const community = readJson(contributionsPath, []).filter(row => row.status !== 'removed').map(contributionItem);
   const overrides = readJson(placeOverridesPath, {});
   const removed = removedPlaces();
-  return [...community, ...guide.items].filter(item => !Object.hasOwn(removed, item.id)).map(item => {
-    const place = simplifyPlaceContent(applyPlaceOverride(item, overrides[item.id]));
+  const mapSplits = readJson(mapSplitsPath, {});
+  return [...community, ...guide.items, ...(mapSplits.items || [])].filter(item => !Object.hasOwn(removed, item.id)).map(item => {
+    const split = mapSplits.records?.[item.id];
+    const place = applyMapSplit(simplifyPlaceContent(applyPlaceOverride(item, overrides[item.id])), split);
+    if (place.relatedPlaceIds) place.relatedPlaceIds = place.relatedPlaceIds.filter(id => !Object.hasOwn(removed, id));
     const sourceName = place.name && place.name !== '未命名地点' ? place.name : '';
     const candidate = (overrides[item.id]?.displayName && place.displayName) || sourceName || placeNameFromMapsUrl(place.maps?.[0]) || item.title || '';
     const parts = candidate.split(/\s*\/\/\s*/).filter(Boolean);
     place.linkName = parts.length >= 3 ? parts[1] : candidate.includes('‖') && candidate.includes('@') ? candidate.slice(candidate.indexOf('@') + 1).trim() : candidate;
-    place.mapCandidates = [...new Set([...(place.maps || []), ...(item.maps || [])].filter(Boolean))];
+    place.mapCandidates = [...new Set([...(place.maps || []), ...(item.maps || []).filter(url => !split?.links?.includes(url)), ...(split?.pending || [])].filter(Boolean))];
     const ids = proposeCategoryIds(place);
     place.categoryIds = ids.length ? ids : ['daily_life'];
     place.categoryNames = place.categoryIds.map(id => CATEGORIES[id]);
@@ -106,8 +111,8 @@ function allPlaces() {
     })) {
       place.photoSuggestions = (cached.photos || []).map(safeHttpUrl).filter(url => url?.startsWith('https://')).slice(0, 2);
     }
-    if (place.maps?.length || place.community || place.suppressMap) {
-      if (overrides[item.id]?.mapsUrl) return place;
+    if (split || place.maps?.length || place.community || place.suppressMap) {
+      if (split || overrides[item.id]?.mapsUrl) return place;
       const { links, multi, confirmed } = orderPlaceLinks(place);
       return { ...place, maps: links, mapNeedsReview: multi && !confirmed };
     }
@@ -118,20 +123,30 @@ function allPlaces() {
     return { ...place, maps: [url] };
   });
 }
+function findGuideMap(mapsUrl) {
+  const aliases = readJson(mapSplitsPath, {}).aliases || {};
+  const placeId = Object.entries(aliases).find(([alias]) => normalizeMapsUrl(alias) === mapsUrl)?.[1];
+  const items = allPlaces();
+  return items.find(place => place.id === placeId) ||
+    items.find(place => !place.community && place.mapCandidates.some(link => normalizeMapsUrl(link) === mapsUrl));
+}
+
 /* Whitelist for public share: NEVER expose blocks, tags, memoryKeyword, description, contributor or notes. */
 function snapshotMatchesMap(item, snapshot) {
   const expected = googlePlaceIdentity(item.maps?.[0]);
   const observed = googlePlaceIdentity(snapshot?.googleMapsUrl);
   return !expected || !observed || expected === observed;
 }
-function sharePublicPlace(item) { const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id]; const cache = snapshotMatchesMap(item, snapshot) ? snapshot || {} : {}, c = item.contact || {}; const name = item.linkName || item.name || item.title || '清迈好地方'; const address = String(cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
+function sharePublicPlace(item) { const snapshot = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items?.[item.id]; const cache = snapshotMatchesMap(item, snapshot) ? snapshot || {} : {}, c = item.contact || {}; const name = item.linkName || item.name || item.title || '清迈好地方'; const address = String(item.address || cache.address || '').slice(0, 240), phone = String(c.phone || cache.phone || '').slice(0, 40), website = safeHttpUrl(c.website || cache.website || ''); const hours = (c.openingHours?.length ? c.openingHours : cache.openingHours || []).slice(0, 14).map(line => String(line).slice(0, 120)); const own = [{ src: item.cover }, ...(item.images || [])].filter(x => x.src).map(x => x.src); const photos = [...new Set([...own, ...(cache.photos || [])])]; const remotelyVisible = photos.filter(src => /^https:\/\//.test(src)), locallyStored = photos.filter(src => String(src).startsWith('/media/')); return { name, address, phone, website, hours, credits: item.photoCredits || [], photos: [...remotelyVisible, ...locallyStored].slice(0, 6), maps: safeHttpUrl(item.maps?.[0] || cache.googleMapsUrl || ''), category: String(item.detailCategory || item.category || '').slice(0, 40) }; }
 function sharePageHtml(place, token, origin) {
   const shareUrl = `${origin}/s/${token}`, ogImage = place.photos.length ? `${origin}/s/${token}/photo/0` : `${origin}/icon.svg`;
   const hours = place.hours.map(line => `<li>${escHtml(line)}</li>`).join('');
   const addressLink = place.maps || (place.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name} ${place.address}`)}` : '');
   const tel = place.phone.replace(/[^\d+]/g, '').slice(0, 20);
+  const photoCredits = place.credits.filter(credit => safeHttpUrl(credit.source) && safeHttpUrl(credit.license)).map(credit =>
+    `<p>照片：<a href="${escHtml(safeHttpUrl(credit.source))}">${escHtml(credit.author)}</a> · <a href="${escHtml(safeHttpUrl(credit.license))}">CC BY-SA 4.0</a></p>`).join('');
   const hostname = (() => { try { return new URL(place.website).hostname; } catch { return place.website; } })();
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escHtml(place.name)} · 清迈生活手册</title><meta name="description" content="${escHtml(`${place.name}${place.address ? ' · ' + place.address : ''}${place.hours.length ? ' · 营业时间 ' + place.hours.join(' / ') : ''}`)}"><meta property="og:type" content="place"><meta property="og:title" content="${escHtml(place.name)} · 清迈生活手册"><meta property="og:description" content="${escHtml(`${place.address || '清迈好地方'}${place.hours.length ? ' · 营业时间 ' + place.hours[0] : ''}`)}"><meta property="og:image" content="${escHtml(ogImage)}"><meta property="og:url" content="${escHtml(shareUrl)}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/icon.svg" type="image/svg+xml"><style>*{box-sizing:border-box}body{margin:0;background:#f5f1e8;color:#17352f;font-family:Inter,"Noto Sans SC",system-ui,-apple-system,sans-serif}.wrap{max-width:680px;margin:auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom))}.brand{font-size:.68rem;letter-spacing:.16em;font-weight:800;color:#dc6f43;margin:0 0 18px}h1{font:700 clamp(1.8rem,7vw,2.6rem)/1.18 Georgia,"Noto Serif SC",serif;margin:8px 0 10px}.chip{display:inline-block;background:#dfece3;color:#1f4f43;border-radius:99px;padding:5px 10px;font-size:.7rem;font-weight:800}.hero{width:100%;max-height:340px;object-fit:cover;border-radius:18px;margin:18px 0;box-shadow:0 12px 34px rgba(30,55,45,.12)}.facts{display:grid;gap:9px;margin:22px 0}.fact{display:grid;gap:6px;background:#fffdf8;border:1px solid #ddd8cc;border-radius:15px;padding:14px 15px;text-decoration:none;color:inherit}.fact.wide{grid-column:1/-1}.fact>span{font-size:.67rem;font-weight:800;color:#dc6f43;letter-spacing:.05em}.fact strong,.fact a{font-size:.88rem;line-height:1.55;color:#17352f;overflow-wrap:anywhere}.fact ul{margin:2px 0 0;padding:0;list-style:none;display:grid;gap:5px;font-size:.82rem;line-height:1.5}.gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:20px 0}.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:13px;background:#ece8df}.actions{display:grid;gap:9px;margin-top:24px}.actions a{display:block;text-align:center;text-decoration:none;border-radius:14px;padding:14px;font-size:.85rem;font-weight:800}.actions .primary{background:#1f4f43;color:#fff}.actions .secondary{background:transparent;color:#1f4f43;border:1px solid #1f4f43}footer{margin-top:28px;padding-top:16px;border-top:1px solid #ddd8cc;text-align:center;color:#6e7771;font-size:.66rem;line-height:1.8}</style></head><body><main class="wrap"><p class="brand">CHIANG MAI · 财绅的清迈生活手册</p><h1>${escHtml(place.name)}</h1>${place.category ? `<span class="chip">${escHtml(place.category)}</span>` : ''}${place.photos.length ? `<img class="hero" src="/s/${token}/photo/0" alt="${escHtml(place.name)}" referrerpolicy="no-referrer">` : ''}<section class="facts">${place.address ? `<a class="fact" href="${escHtml(addressLink)}" target="_blank" rel="noreferrer"><span>地址 · ADDRESS</span><strong>${escHtml(place.address)} ↗</strong></a>` : ''}${place.phone ? `<a class="fact" href="tel:${escHtml(tel)}"><span>电话 · PHONE</span><strong>${escHtml(place.phone)}</strong></a>` : ''}${place.hours.length ? `<div class="fact wide"><span>营业时间 · OPENING HOURS</span><ul>${hours}</ul></div>` : ''}${place.website ? `<a class="fact" href="${escHtml(place.website)}" target="_blank" rel="noreferrer"><span>官网 / 预订 · WEBSITE</span><strong>${escHtml(hostname)} ↗</strong></a>` : ''}</section>${place.photos.length > 1 ? `<section class="gallery">${place.photos.slice(1).map((_, i) => `<img src="/s/${token}/photo/${i + 1}" alt="${escHtml(place.name)}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</section>` : ''}<div class="actions">${place.maps ? `<a class="primary" href="${escHtml(place.maps)}" target="_blank" rel="noreferrer">在 Google 地图打开</a>` : ''}<a class="secondary" href="/">打开清迈生活手册（完整版需授权）</a></div><footer>清迈生活手册 · v25 · 公开信息 / 无需登录<br>信息来自 Google Maps 与财绅手册 · 仅展示关键公开信息</footer></main></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escHtml(place.name)} · 清迈生活手册</title><meta name="description" content="${escHtml(`${place.name}${place.address ? ' · ' + place.address : ''}${place.hours.length ? ' · 营业时间 ' + place.hours.join(' / ') : ''}`)}"><meta property="og:type" content="place"><meta property="og:title" content="${escHtml(place.name)} · 清迈生活手册"><meta property="og:description" content="${escHtml(`${place.address || '清迈好地方'}${place.hours.length ? ' · 营业时间 ' + place.hours[0] : ''}`)}"><meta property="og:image" content="${escHtml(ogImage)}"><meta property="og:url" content="${escHtml(shareUrl)}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/icon.svg" type="image/svg+xml"><style>*{box-sizing:border-box}body{margin:0;background:#f5f1e8;color:#17352f;font-family:Inter,"Noto Sans SC",system-ui,-apple-system,sans-serif}.wrap{max-width:680px;margin:auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom))}.brand{font-size:.68rem;letter-spacing:.16em;font-weight:800;color:#dc6f43;margin:0 0 18px}h1{font:700 clamp(1.8rem,7vw,2.6rem)/1.18 Georgia,"Noto Serif SC",serif;margin:8px 0 10px}.chip{display:inline-block;background:#dfece3;color:#1f4f43;border-radius:99px;padding:5px 10px;font-size:.7rem;font-weight:800}.hero{width:100%;max-height:340px;object-fit:cover;border-radius:18px;margin:18px 0;box-shadow:0 12px 34px rgba(30,55,45,.12)}.facts{display:grid;gap:9px;margin:22px 0}.fact{display:grid;gap:6px;background:#fffdf8;border:1px solid #ddd8cc;border-radius:15px;padding:14px 15px;text-decoration:none;color:inherit}.fact.wide{grid-column:1/-1}.fact>span{font-size:.67rem;font-weight:800;color:#dc6f43;letter-spacing:.05em}.fact strong,.fact a{font-size:.88rem;line-height:1.55;color:#17352f;overflow-wrap:anywhere}.fact ul{margin:2px 0 0;padding:0;list-style:none;display:grid;gap:5px;font-size:.82rem;line-height:1.5}.gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:20px 0}.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:13px;background:#ece8df}.actions{display:grid;gap:9px;margin-top:24px}.actions a{display:block;text-align:center;text-decoration:none;border-radius:14px;padding:14px;font-size:.85rem;font-weight:800}.actions .primary{background:#1f4f43;color:#fff}.actions .secondary{background:transparent;color:#1f4f43;border:1px solid #1f4f43}footer{margin-top:28px;padding-top:16px;border-top:1px solid #ddd8cc;text-align:center;color:#6e7771;font-size:.66rem;line-height:1.8}</style></head><body><main class="wrap"><p class="brand">CHIANG MAI · 财绅的清迈生活手册</p><h1>${escHtml(place.name)}</h1>${place.category ? `<span class="chip">${escHtml(place.category)}</span>` : ''}${place.photos.length ? `<img class="hero" src="/s/${token}/photo/0" alt="${escHtml(place.name)}" referrerpolicy="no-referrer">` : ''}<section class="facts">${place.address ? `<a class="fact" href="${escHtml(addressLink)}" target="_blank" rel="noreferrer"><span>地址 · ADDRESS</span><strong>${escHtml(place.address)} ↗</strong></a>` : ''}${place.phone ? `<a class="fact" href="tel:${escHtml(tel)}"><span>电话 · PHONE</span><strong>${escHtml(place.phone)}</strong></a>` : ''}${place.hours.length ? `<div class="fact wide"><span>营业时间 · OPENING HOURS</span><ul>${hours}</ul></div>` : ''}${place.website ? `<a class="fact" href="${escHtml(place.website)}" target="_blank" rel="noreferrer"><span>官网 / 预订 · WEBSITE</span><strong>${escHtml(hostname)} ↗</strong></a>` : ''}</section>${place.photos.length > 1 ? `<section class="gallery">${place.photos.slice(1).map((_, i) => `<img src="/s/${token}/photo/${i + 1}" alt="${escHtml(place.name)}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</section>` : ''}<div class="actions">${place.maps ? `<a class="primary" href="${escHtml(place.maps)}" target="_blank" rel="noreferrer">在 Google 地图打开</a>` : ''}<a class="secondary" href="/">打开清迈生活手册（完整版需授权）</a></div><footer>清迈生活手册 · v25 · 公开信息 / 无需登录<br>信息来自 Google Maps 与财绅手册 · 仅展示关键公开信息${photoCredits}</footer></main></body></html>`;
 }
 function clearCookie() { return 'cm_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'; }
 function createSession(userId) { const p = Buffer.from(JSON.stringify({ u: userId, j: randomBytes(12).toString('hex'), e: Date.now() + 30 * 864e5 })).toString('base64url'); return `${p}.${sign(p)}`; }
@@ -305,11 +320,11 @@ async function importBotPlace(req, res, input) {
   if (!mapsUrl) return json(res, 400, { error: '请提供有效的 Google 地图链接（mapsUrl）' });
   if (!rawTitle && !rawDesc) return json(res, 400, { error: '请提供文案标题或描述（title / description）' });
   const placeName = String(b.placeName || rawTitle || await resolveMapsPlaceName(mapsUrl, '') || reasonTag).slice(0, 120);
-  const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
+  const rows = readJson(contributionsPath, []);
   const hidden = removedPlaces();
   const byExternal = externalId ? rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && x.externalId === externalId) : null;
   const byMaps = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
-  const inGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+  const inGuide = findGuideMap(mapsUrl);
   if (byExternal || byMaps || inGuide) {
     audit('bot_import_duplicate', req, { externalId, mapsUrl });
     return json(res, 409, { error: '这个地点已经收藏，不会重复导入', item: byExternal || byMaps ? contributionItem(byExternal || byMaps) : inGuide });
@@ -373,10 +388,10 @@ const server = http.createServer(async (req, res) => { try {
     const s = requireAuth(req, res); if (!s) return;
     const mapsUrl = normalizeMapsUrl(u.searchParams.get('mapsUrl') || u.searchParams.get('url') || '');
     if (!mapsUrl) return json(res, 400, { error: '请填写有效的 Google 地图地址' });
-    const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
+    const rows = readJson(contributionsPath, []);
     const hidden = removedPlaces();
     const existingRow = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl);
-    const existingGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+    const existingGuide = findGuideMap(mapsUrl);
     if (!existingRow && !existingGuide) return json(res, 200, { duplicate: false });
     const item = existingRow ? contributionItem(existingRow) : existingGuide;
     return json(res, 200, { duplicate: true, item: { id: item.id, linkName: allPlaces().find(place => place.id === item.id)?.linkName, displayName: item.displayName || item.name || item.title, category: item.category || '', community: !!existingRow, maps: item.maps || [] }, reason: existingRow ? '已经由朋友分享过' : '手册中已有这个地点' });
@@ -406,9 +421,9 @@ const server = http.createServer(async (req, res) => { try {
     if (characterCount(reasonTag) < 1 || characterCount(reasonTag) > 8) return json(res, 400, { error: '推荐原因请写成 1-8 个字的短标签' });
     if (characterCount(category) < 1 || characterCount(category) > 4) return json(res, 400, { error: '类别需要 1-4 个字' });
     if (characterCount(description) > 500) return json(res, 400, { error: '详细描述请控制在 500 字以内' });
-    const rows = readJson(contributionsPath, []), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] });
+    const rows = readJson(contributionsPath, []);
     const hidden = removedPlaces();
-    const existingRow = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl), existingGuide = guide.items.find(x => !Object.hasOwn(hidden, x.id) && (x.maps || []).some(link => normalizeMapsUrl(link) === mapsUrl));
+    const existingRow = rows.find(x => x.status !== 'removed' && !Object.hasOwn(hidden, 'community-' + x.id) && normalizeMapsUrl(x.mapsUrl) === mapsUrl), existingGuide = findGuideMap(mapsUrl);
     if (existingRow || existingGuide) { const existing = existingRow ? contributionItem(existingRow) : existingGuide; return json(res, 409, { error: '这个地点已经收藏，不会重复计星', duplicate: true, item: { id: existing.id, linkName: allPlaces().find(place => place.id === existing.id)?.linkName, displayName: existing.displayName || existing.name || existing.title, category: existing.category || '', community: !!existingRow }, message: '这个地点已经在手册里了，可以直接打开查看或修改。' }); }
     let labels, photoEdit;
     try { labels = validateLabels(b.labels ?? b.tags); photoEdit = parsePhotoEdit(b.photos ?? [], b.coverIndex); }
@@ -458,16 +473,17 @@ const server = http.createServer(async (req, res) => { try {
     if (botEditMatch && !client) return;
     const s = client ? { u: `bot:${client.id}`, account: { name: client.label } } : requireEditor(req, res);
     if (!s) return;
-    const placeId = decodeURIComponent(editPlaceMatch[1]), guide = readJson(path.join(root, 'data', 'places.json'), { items: [] }), community = readJson(contributionsPath, []).filter(x => x.status !== 'removed').map(contributionItem), original = [...community, ...guide.items].find(x => x.id === placeId);
+    const placeId = decodeURIComponent(editPlaceMatch[1]);
     if (Object.hasOwn(removedPlaces(), placeId)) return json(res, 404, { error: '地点已移除' });
-    if (!original) return json(res, 404, { error: '地点不存在' });
+    const current = allPlaces().find(place => place.id === placeId);
+    if (!current) return json(res, 404, { error: '地点不存在' });
     // v27：管理员/联合管理员在网页后台拥有最高编辑权。
     // 放开所有「业务约定」类限制（字数、个数、类别长度、电话/官网长度、照片数量），
     // 只保留「安全底线」：请求体大小、URL 协议白名单、Google 地图域名白名单、
     // 图片来源白名单、XSS 转义（输出层）、origin 校验、限流。
     const input = simplifyPlaceContent(await readBody(req, 2 * 1024 * 1024));
     const overrides = readJson(placeOverridesPath, {}), previous = overrides[placeId] || {};
-    const current = applyPlaceOverride(original, overrides[placeId]);
+
     const b = client ? {
       displayName: current.displayName || current.name || current.title,
       memoryKeyword: current.memoryKeyword, category: current.detailCategory || current.category,
@@ -530,7 +546,7 @@ const server = http.createServer(async (req, res) => { try {
       throw error;
     }
     audit('place_display_updated', req, { user: s.u, placeId, category });
-    return json(res, 200, { ok: true, item: applyPlaceOverride(original, row) });
+    return json(res, 200, { ok: true, item: allPlaces().find(place => place.id === placeId) });
   }
   const livePlaceMatch = u.pathname.match(/^\/api\/places\/([^/]+)\/live$/);
   if (req.method === 'GET' && livePlaceMatch) {

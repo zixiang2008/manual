@@ -337,3 +337,36 @@ test('only administrators can remove duplicates and the original submission rema
   const source = JSON.parse(fs.readFileSync(path.join(runtime, 'place-contributions.json')));
   assert.ok(source.some(row => 'community-' + row.id === item.id));
 });
+
+test('extracted map places appear independently and the previous share is retained', async () => {
+  const fs = await import('node:fs');
+  const headers = { cookie: adminCookie, 'content-type': 'application/json' };
+  const primary = 'https://www.google.com/maps/place/Original+Split';
+  const maps = 'https://maps.app.goo.gl/ExtractFixture?g_st=ic';
+  const create = await post('/api/contributions', {
+    mapsUrl: primary, placeName: 'Original Split', reasonTag: '推荐', category: '咖啡',
+    description: '附记：' + maps
+  }, adminCookie);
+  assert.equal(create.status, 201);
+  const { item: original } = await create.json();
+  const shared = await post('/api/places/' + original.id + '/share', {}, adminCookie);
+  const publicPath = new URL((await shared.json()).url).pathname;
+  const id = 'map-extract-fixture';
+  fs.writeFileSync(path.join(runtime, 'place-map-splits.json'), JSON.stringify({
+    records: { [original.id]: { primary, links: [primary, maps], related: [id] } },
+    aliases: { [maps]: id },
+    items: [{ id, name: 'Extract Fixture', category: '咖啡', title: 'Extract Fixture', maps: [maps] }]
+  }));
+  const places = await (await fetch(base + '/api/places', { headers })).json();
+  const parent = places.items.find(place => place.id === original.id);
+  assert.equal(parent.description, '附记：');
+  assert.deepEqual(parent.relatedPlaceIds, [id]);
+  assert.ok(places.items.find(place => place.id === id));
+  const duplicate = await (await fetch(base + '/api/places/duplicate?mapsUrl=' + encodeURIComponent(maps), { headers })).json();
+  assert.equal(duplicate.item.id, id);
+  assert.equal((await fetch(base + publicPath)).status, 200);
+  const updated = await fetch(base + '/api/places/' + id, { method: 'PATCH', headers,
+    body: JSON.stringify({ displayName: '更新地点', category: '咖啡', phone: '1234567' }) });
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).item.contact.phone, '1234567');
+});
