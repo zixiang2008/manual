@@ -1,7 +1,7 @@
 import { recentPlaces } from './recent-places.js?v=39';
-import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=47';
-import { matchesPlaceQuery } from './place-search.js?v=47';
-import { recommendationBatch } from './home-recommendations.js?v=47';
+import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=48';
+import { matchesPlaceQuery } from './place-search.js?v=48';
+import { recommendationBatch } from './home-recommendations.js?v=48';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
@@ -438,7 +438,7 @@ function tagChips(item) {
   }).join('')}</div>`;
 }
 function photoEditorMarkup(prefix = 'edit') {
-  return `<fieldset class="edit-photo-panel"><legend>地点照片</legend><p id="${prefix}PhotoCount"></p><ol id="${prefix}PhotoList"></ol><label>从设备添加图片<input id="${prefix}PhotoFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><label>或添加 HTTPS 图片地址<input id="${prefix}PhotoUrl" type="text" inputmode="url"></label><button id="${prefix}PhotoAddUrl" type="button">添加链接</button><p id="${prefix}PhotoError" class="error" aria-live="polite"></p></fieldset>`;
+  return `<fieldset class="edit-photo-panel"><legend>地点照片</legend><p id="${prefix}PhotoCount"></p><ol id="${prefix}PhotoList"></ol><label>从设备添加图片<input id="${prefix}PhotoFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif" multiple></label><label>或添加 HTTPS 图片地址<input id="${prefix}PhotoUrl" type="text" inputmode="url"></label><button id="${prefix}PhotoAddUrl" type="button">添加链接</button><p id="${prefix}PhotoError" class="error" aria-live="polite"></p></fieldset>`;
 }
 function cardPhoto(item) {
   const sources = [...new Set([item.cover, ...ownPhotos(item).map(photo => photo.src), ...(item.photoSuggestions || [])].filter(Boolean))];
@@ -556,20 +556,21 @@ function attachPhotoEditor(item, form = $('#placeEditForm')) {
       if (url.protocol !== 'https:' || url.username || url.password) throw new Error('请输入有效的 HTTPS 图片地址');
       const googleSource = googlePhotoSource(url.href);
       if (!googleSource && isGoogleMapsPage(url.href)) throw new Error('这是 Google 地图页面链接。请在照片上选择「复制图片地址」。');
-      if (googleSource) {
+      const source = googleSource || url.href;
+      {
         const save = form.querySelector('[type="submit"]');
         state.uploading = picker.disabled = addUrl.disabled = save.disabled = true;
         try {
           const image = new Image();
           image.referrerPolicy = 'no-referrer';
-          image.src = googleSource;
+          image.src = source;
           let timeout;
           try {
             await Promise.race([image.decode(), new Promise((_, reject) => {
               timeout = setTimeout(() => reject(new Error()), 8000);
             })]);
           } catch {
-            throw new Error('无法读取这张 Google 照片。请打开原照片重新复制图片地址，或从设备上传。');
+            throw new Error('浏览器无法读取这张图片。请复制可公开打开的图片地址，或从设备上传。');
           } finally {
             clearTimeout(timeout);
           }
@@ -580,7 +581,7 @@ function attachPhotoEditor(item, form = $('#placeEditForm')) {
         }
       }
       if (!form.isConnected) return;
-      add(googleSource || url.href);
+      add(source);
       field.value = '';
     } catch (error) { panelError.textContent = error.message; }
   };
@@ -831,7 +832,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=47');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=48');
 applyTheme(theme);
 applyLanguage();
 boot();

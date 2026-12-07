@@ -1,3 +1,5 @@
+import { googlePhotoSource, isGoogleMapsPage } from '../public/google-photo.js';
+
 export const MAX_PLACE_PHOTOS = 5;
 const mediaPath = /^\/media\/(?:community\/)?[\w-]+\.(?:jpe?g|png|webp|gif)$/i;
 
@@ -7,10 +9,13 @@ export function parsePhotoEdit(photos, coverIndex) {
   if (!Number.isInteger(index) || index < 0 || index >= Math.max(photos.length, 1)) throw new Error('封面照片位置无效');
   const seen = new Set();
   const entries = photos.map(value => {
-    if (typeof value !== 'string' || seen.has(value)) throw new Error('照片地址无效或重复');
+    if (typeof value !== 'string') throw new Error('照片地址无效');
+    value = googlePhotoSource(value) || value;
+    if (seen.has(value)) throw new Error('照片地址无效或重复');
     seen.add(value);
     if (mediaPath.test(value)) return { url: value };
     if (value.startsWith('https://')) {
+      if (isGoogleMapsPage(value)) throw new Error('请粘贴图片地址或包含照片的 Google 地图链接');
       const url = new URL(value);
       if (url.hostname && !url.username && !url.password) return { url: url.href };
     }

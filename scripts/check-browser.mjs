@@ -131,9 +131,14 @@ try {
       for (const [index, label] of ['周末聚餐', '安静好聊', '朋友推荐', '停车方便', '适合带娃'].entries()) {
         await writer.type(`#shareForm [data-place-label]:nth-child(${index + 1})`, label);
       }
-      for (const name of ['first', 'second']) {
+      await writer.setRequestInterception(true);
+      writer.on('request', request => request.url().startsWith('https://example.test/')
+        ? request.respond({contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')})
+        : request.continue());
+      for (const [index, name] of ['first', 'second'].entries()) {
         await writer.type('#shareEditPhotoUrl', `https://example.test/${name}.jpg`);
         await writer.click('#shareEditPhotoAddUrl');
+        await writer.waitForFunction(count => document.querySelectorAll('#shareEditPhotoList img').length === count, {}, index + 1);
       }
       await writer.click('#shareEditPhotoList [data-photo-action="up"][data-index="1"]');
       await writer.click('#submitShare');
@@ -186,7 +191,8 @@ try {
       await page.click('#editPhotoAddUrl');
       await page.waitForFunction(() => document.querySelector('#editPhotoError').textContent.includes('复制图片地址'));
       await page.$eval('#editPhotoUrl', input => { input.value = ''; });
-      await page.type('#editPhotoUrl', 'https://lh3.googleusercontent.com/geougc/PhotoFixture=w300-h200-no-rw');
+      const embedded = encodeURIComponent('https://lh3.googleusercontent.com/geougc/PhotoFixture=w300-h200-no-rw');
+      await page.type('#editPhotoUrl', 'https://www.google.com/maps/place/PhotoFixture/data=!6s' + embedded + '!7i300!8i200');
       await page.click('#editPhotoAddUrl');
       await page.waitForFunction(() => document.querySelector('#editPhotoList img')?.naturalWidth > 0);
       const fixture = path.join(runtime, 'fixture.png');

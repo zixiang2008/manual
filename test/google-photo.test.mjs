@@ -18,3 +18,11 @@ test('Maps pages, unfamiliar domains and credentials are excluded', () => {
   assert.equal(googlePhotoSource('https://lh3.googleusercontent.com.example.org/p/Test'), '');
   assert.equal(googlePhotoSource('https://name@lh3.googleusercontent.com/p/Test'), '');
 });
+
+test('extracts the embedded image from an existing Google Maps viewer URL', () => {
+  const photo = 'https://lh3.googleusercontent.com/gps-cs-s/Example=w203-h152-k-no';
+  const maps = 'https://www.google.com/maps/place/Pool/@18.8,98.9/data=!3m4!1sPhotoId!6s' +
+    encodeURIComponent(photo) + '!7i1200!8i900!4m2';
+  assert.equal(googlePhotoSource(maps), 'https://lh3.googleusercontent.com/gps-cs-s/Example=w1200-h900-no');
+  assert.equal(googlePhotoSource(maps.replace('lh3.googleusercontent.com', 'other.example')), '');
+});
