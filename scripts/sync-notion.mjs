@@ -1,3 +1,4 @@
+import { simplifyPlaceContent, mergeNotionPlace } from './simplify-place-content.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -171,14 +172,13 @@ if (existing && Array.isArray(existing.items) && existing.items.length) {
   const byId = new Map(existing.items.map(x => [x.id, x]));
   for (const item of items) {
     const previous = byId.get(item.id);
-    const firstAddedAt = previous ? previous.firstAddedAt : new Date().toISOString();
-    byId.set(item.id, firstAddedAt ? { ...item, firstAddedAt } : item);
+    byId.set(item.id, mergeNotionPlace(item, previous, new Date().toISOString()));
   }
   finalItems = [...byId.values()];
   keptFromNotion = existing.items.filter(x => !incomingIds.has(x.id)).length;
   finalCategories = [...new Set([...(existing.categories || []), ...categories])];
 }
-const out = { source: { title: rich(page.properties?.title?.title) || '泰国手册', fetchedAt: new Date().toISOString(), lastEdited: page.last_edited_time, direction: 'notion-import-into-nas-canonical', canonicalStore: 'nas/data/places.json + nas/runtime' }, categories: finalCategories, items: finalItems };
+const out = simplifyPlaceContent({ source: { title: rich(page.properties?.title?.title) || '泰国手册', fetchedAt: new Date().toISOString(), lastEdited: page.last_edited_time, direction: 'notion-import-into-nas-canonical', canonicalStore: 'nas/data/places.json + nas/runtime' }, categories: finalCategories, items: finalItems });
 const dataTemp = 'data/places.json.tmp', geoTemp = `${geoPath}.tmp`;
 fs.writeFileSync(dataTemp, JSON.stringify(out, null, 2)); fs.renameSync(dataTemp, canonicalPath);
 fs.writeFileSync(geoTemp, JSON.stringify(geoCache, null, 2)); fs.renameSync(geoTemp, geoPath);

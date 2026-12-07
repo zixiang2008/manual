@@ -68,8 +68,9 @@ export function placeReviewQueue(items, snapshots, confirmations, photoStatus) {
       return sameNameDifferentMaps && index >= 0 ? index : fallback;
     };
     const name = sameNameDifferentMaps ? numbered(storeName, indexFor(primary, sameName.findIndex(row => row.id === item.id))) : storeName;
+    const needsIdentityReview = reasons.some(reason => ['缺地图', '店名与地图待确认', '主地图与其他记录重复', '一个名称有多个地图候选', '同名记录对应不同地址'].includes(reason));
     return {
-      id: item.id, name, storeName, primary: primary || '', reasons, confirmed, fingerprint,
+      id: item.id, name, storeName, primary: primary || '', reasons, needsIdentityReview, confirmed, fingerprint,
       candidates: links.map((url, index) => ({ url, label: numbered(storeName, indexFor(url, index)) }))
     };
   }).filter(row => row.reasons.length);

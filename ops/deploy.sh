@@ -22,7 +22,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 cd "$ROOT"
 
 # 1) 代码包：每次部署都覆盖 NAS 上的同名代码文件
-tar czf - server.mjs Dockerfile docker-compose.yml package.json .dockerignore \
+tar czf - server.mjs Dockerfile docker-compose.yml package.json package-lock.json .dockerignore \
   scripts public docs README.md CHANGELOG.md \
   | ssh -o BatchMode=yes -o ConnectTimeout=15 "$NAS" \
       'rm -rf /tmp/cm-code && mkdir -p /tmp/cm-code && tar xzf - -C /tmp/cm-code'

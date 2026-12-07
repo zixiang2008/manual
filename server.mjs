@@ -10,6 +10,7 @@ import { CATEGORIES, normalizeLegacyTags, proposeCategoryIds, validateLabels } f
 import { googlePlaceIdentity, matchesGoogleResult, orderPlaceLinks } from './scripts/place-identity.mjs';
 import { parsePhotoEdit } from './scripts/place-photos.mjs';
 import { placeReviewQueue, reviewIdentity } from './scripts/place-review.mjs';
+import { simplifyPlaceContent } from './scripts/simplify-place-content.mjs';
 import { googlePhotoSource } from './public/google-photo.js';
 import { matchesPlaceQuery } from './public/place-search.js';
 
@@ -76,9 +77,9 @@ function allPlaces() {
   const overrides = readJson(placeOverridesPath, {});
   const removed = removedPlaces();
   return [...community, ...guide.items].filter(item => !Object.hasOwn(removed, item.id)).map(item => {
-    const place = applyPlaceOverride(item, overrides[item.id]);
-    const sourceName = item.name && item.name !== '未命名地点' ? item.name : '';
-    const candidate = overrides[item.id]?.displayName || sourceName || placeNameFromMapsUrl(place.maps?.[0]) || item.title || '';
+    const place = simplifyPlaceContent(applyPlaceOverride(item, overrides[item.id]));
+    const sourceName = place.name && place.name !== '未命名地点' ? place.name : '';
+    const candidate = (overrides[item.id]?.displayName && place.displayName) || sourceName || placeNameFromMapsUrl(place.maps?.[0]) || item.title || '';
     const parts = candidate.split(/\s*\/\/\s*/).filter(Boolean);
     place.linkName = parts.length >= 3 ? parts[1] : candidate.includes('‖') && candidate.includes('@') ? candidate.slice(candidate.indexOf('@') + 1).trim() : candidate;
     place.mapCandidates = [...new Set([...(place.maps || []), ...(item.maps || [])].filter(Boolean))];
@@ -284,7 +285,8 @@ function scheduleAutoRepair() {
     } catch (error) { console.error('[auto-repair] 失败:', error.message); }
   }, 3000);
 }
-async function importBotPlace(req, res, b) {
+async function importBotPlace(req, res, input) {
+  const b = simplifyPlaceContent(input);
   const mapsUrl = normalizeMapsUrl(b.mapsUrl || b.maps || b.googleMapsUrl), sourceUrl = safeHttpUrl(b.sourceUrl || b.url || '');
   const rawTitle = String(b.title || b.placeName || '').trim(), rawDesc = String(b.description || b.content || b.text || '').trim();
   const reasonTag = (String(b.reasonTag || b.tag || '').trim() || rawTitle || rawDesc).slice(0, 60);
@@ -393,7 +395,7 @@ const server = http.createServer(async (req, res) => { try {
   if (req.method === 'POST' && u.pathname === '/api/contributions') {
     const s = requireAuth(req, res); if (!s) return;
     if (s.account.status === 'restricted') return json(res, 403, { error: '受限账户暂时不能分享地点' });
-    const b = await readBody(req, 9 * 1024 * 1024), mapsUrl = normalizeMapsUrl(b.mapsUrl), reasonTag = String(b.reasonTag || '').trim(), category = String(b.category || '').trim(), description = String(b.description || '').trim(), showSharer = b.showSharer === true, providedName = String(b.placeName || '').trim().slice(0, 120), address = String(b.address || '').trim().slice(0, 240);
+    const b = simplifyPlaceContent(await readBody(req, 9 * 1024 * 1024)), mapsUrl = normalizeMapsUrl(b.mapsUrl), reasonTag = String(b.reasonTag || '').trim(), category = String(b.category || '').trim(), description = String(b.description || '').trim(), showSharer = b.showSharer === true, providedName = String(b.placeName || '').trim().slice(0, 120), address = String(b.address || '').trim().slice(0, 240);
     if (!mapsUrl) return json(res, 400, { error: '请填写有效的 Google 地图地址' });
     if (characterCount(reasonTag) < 1 || characterCount(reasonTag) > 8) return json(res, 400, { error: '推荐原因请写成 1-8 个字的短标签' });
     if (characterCount(category) < 1 || characterCount(category) > 4) return json(res, 400, { error: '类别需要 1-4 个字' });
@@ -457,7 +459,7 @@ const server = http.createServer(async (req, res) => { try {
     // 放开所有「业务约定」类限制（字数、个数、类别长度、电话/官网长度、照片数量），
     // 只保留「安全底线」：请求体大小、URL 协议白名单、Google 地图域名白名单、
     // 图片来源白名单、XSS 转义（输出层）、origin 校验、限流。
-    const input = await readBody(req, 2 * 1024 * 1024);
+    const input = simplifyPlaceContent(await readBody(req, 2 * 1024 * 1024));
     const overrides = readJson(placeOverridesPath, {}), previous = overrides[placeId] || {};
     const current = applyPlaceOverride(original, overrides[placeId]);
     const b = client ? {

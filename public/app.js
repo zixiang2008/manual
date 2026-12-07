@@ -1,7 +1,7 @@
 import { recentPlaces } from './recent-places.js?v=39';
-import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=46';
-import { matchesPlaceQuery } from './place-search.js?v=46';
-import { recommendationBatch } from './home-recommendations.js?v=46';
+import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=47';
+import { matchesPlaceQuery } from './place-search.js?v=47';
+import { recommendationBatch } from './home-recommendations.js?v=47';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
@@ -677,10 +677,16 @@ function renderAdmin(overview) { const prefixes = overview.namePrefixes || { pre
 function bindPlaceReview() {
   const panel = $('#placeReviewPanel'), body = $('#placeReviewRows');
   if (!panel || !body) return;
-  let pending = [], total = 0, limit = 20, loaded = false;
+  let pending = [], total = 0, limit = 20, loaded = false, view = 'identity';
   const render = () => {
-    body.innerHTML = `<p class="muted">${pending.length} / ${total} 条需要维护。请打开 Google Maps 核对店名、分店和地址后再确认。</p>
-      ${pending.slice(0, limit).map(row => `<article class="place-review-row">
+    const identity = pending.filter(row => row.needsIdentityReview);
+    const records = view === 'identity' ? identity : pending.filter(row => !row.needsIdentityReview);
+    body.innerHTML = `<div class="place-review-actions">
+      <button type="button" data-review-view="identity" aria-pressed="${view === 'identity'}">店名与地图（${identity.length}）</button>
+      <button type="button" data-review-view="details" aria-pressed="${view === 'details'}">资料和照片（${pending.length - identity.length}）</button></div>
+      <p class="muted">${pending.length} / ${total} 条仍有待核对项目。</p>
+      ${records.length ? '' : '<p class="muted">当前没有待处理记录。</p>'}
+      ${records.slice(0, limit).map(row => `<article class="place-review-row">
         <strong>${esc(row.name)}</strong>
         <p>${row.reasons.map(esc).join(' · ')}</p>
         ${row.candidates.map(candidate => `<div class="place-review-actions">
@@ -689,10 +695,10 @@ function bindPlaceReview() {
         </div>`).join('')}
         <div class="place-review-actions">
           <button type="button" data-review-id="${esc(row.id)}">维护地点</button>
-          ${row.primary && !row.confirmed ? `<button type="button" data-confirm-review="${esc(row.id)}">确认当前店名与地图</button>` : ''}
+          ${row.needsIdentityReview && row.primary && !row.confirmed ? `<button type="button" data-confirm-review="${esc(row.id)}">确认当前店名与地图</button>` : ''}
         </div>
       </article>`).join('')}
-      ${pending.length > limit ? '<button type="button" data-review-more>显示更多</button>' : ''}`;
+      ${records.length > limit ? '<button type="button" data-review-more>显示更多</button>' : ''}`;
   };
   const load = async () => {
     body.textContent = '正在读取复核清单…';
@@ -706,6 +712,7 @@ function bindPlaceReview() {
   body.onclick = async event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button.dataset.reviewView) { view = button.dataset.reviewView; limit = 20; render(); return; }
     if (button.hasAttribute('data-review-more')) { limit += 20; render(); return; }
     if (button.dataset.reviewId) {
       $('#adminDialog').close();
@@ -824,7 +831,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=46');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=47');
 applyTheme(theme);
 applyLanguage();
 boot();
