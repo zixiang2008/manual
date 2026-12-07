@@ -111,6 +111,10 @@ try {
     }
     if (process.argv.includes('--manual')) {
       const viewer = page;
+      if (!(await viewer.$eval('#snapCoffee', node => node.getClientRects().length))) {
+        await viewer.click('[data-view="globe"]');
+      }
+      await viewer.waitForSelector('#snapCoffee', { visible: true });
       await viewer.click('#snapCoffee');
       await viewer.type('#search', 'Manual Search Outside Fixture');
       const writerContext = await browser.createBrowserContext();
@@ -170,7 +174,10 @@ try {
         if (!response.ok) throw new Error('Cannot create photo fixture: ' + response.status);
         return (await response.json()).item.id;
       });
-      await page.type('#search', 'Photo Editor Fixture');
+      await page.$eval('#search', field => {
+        field.value = 'Photo Editor Fixture';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
       await page.click('#searchSubmit');
       await page.waitForSelector(`#cards [data-open-place="${placeId}"]`);
       await page.click(`#cards [data-edit-place="${placeId}"]`);
