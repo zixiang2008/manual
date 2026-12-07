@@ -23,3 +23,13 @@ test('confirmation is invalidated by a change of shop identity or links, while p
   assert.equal(after.confirmed, false);
   assert.ok(after.reasons.includes('店名与地图待确认'));
 });
+
+test('verified remote photos count once per image and articles skip venue checks', () => {
+  const place = { id: 'a', name: 'Cafe', photoOrder: ['https://example.test/a', 'https://example.test/b'] };
+  const article = { id: 'b', name: 'Reading guide', recordKind: 'article' };
+  const same = placeReviewQueue([place, article], {}, {}, () => 'remote_ok:same');
+  assert.deepEqual(same.map(row => row.id), ['a']);
+  assert.ok(same[0].reasons.includes('不足两张已验证照片'));
+  const different = placeReviewQueue([place], {}, {}, src => 'remote_ok:' + src);
+  assert.ok(!different[0].reasons.includes('不足两张已验证照片'));
+});

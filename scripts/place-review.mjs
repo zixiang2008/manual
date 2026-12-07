@@ -22,6 +22,7 @@ export function reviewPhotos(item) {
 }
 
 export function placeReviewQueue(items, snapshots, confirmations, photoStatus) {
+  items = items.filter(item => item.recordKind !== 'article');
   const mapCounts = new Map();
   const nameGroups = new Map();
   const nameKey = item => String(item.name || item.displayName || item.title || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
@@ -61,8 +62,11 @@ export function placeReviewQueue(items, snapshots, confirmations, photoStatus) {
     if (!item.contact?.website && !(trusted && snapshot.website)) reasons.push('缺官网');
     if (!Number.isFinite(item.location?.lat) || !Number.isFinite(item.location?.lng)) reasons.push('缺坐标');
     const photos = reviewPhotos(item);
-    if (photos.filter(src => photoStatus(src) === 'local_ok').length < 2) reasons.push('不足两张已验证照片');
-    if (photos.some(src => photoStatus(src) === 'invalid_local')) reasons.push('存在无效或不兼容的本地照片');
+    const states = photos.map(src => ({ src, status: photoStatus(src, item.id) }));
+    const verified = new Set(states.flatMap(({ src, status }) =>
+      status === 'local_ok' ? [src] : status?.startsWith('remote_ok:') ? [status] : []));
+    if (verified.size < 2) reasons.push('不足两张已验证照片');
+    if (states.some(({ status }) => status === 'invalid_local')) reasons.push('存在无效或不兼容的本地照片');
     const indexFor = (url, fallback) => {
       const index = sameNameAddresses.indexOf(reviewMapKey(url));
       return sameNameDifferentMaps && index >= 0 ? index : fallback;

@@ -27,10 +27,16 @@ const botSettingsPath = path.join(runtimeDir, 'bot-settings.json');
 const namePrefixesPath = path.join(runtimeDir, 'name-prefixes.json');
 const communityMediaDir = path.join(runtimeDir, 'community-media');
 const reviewPath = path.join(runtimeDir, 'place-review-confirmations.json');
+const verifiedPhotosPath = path.join(runtimeDir, 'verified-place-photos.json');
 const removedPlacesPath = path.join(runtimeDir, 'removed-places.json');
 function removedPlaces() { return readJson(removedPlacesPath, {}); }
 
-function reviewPhotoStatus(src) {
+function reviewPhotoStatus(src, itemId, evidence, now = Date.now()) {
+  const proof = evidence?.[itemId]?.[src];
+  if (proof && /^https:\/\//.test(src) && /^[a-f0-9]{64}$/.test(proof.sha256)) {
+    const age = now - Date.parse(proof.checkedAt);
+    if (age >= 0 && age < 7 * 86400000) return 'remote_ok:' + proof.sha256;
+  }
   if (!/^\/media\/(?:community\/)?[\w-]+\.(?:jpe?g|png|webp|gif)$/i.test(src)) return 'unverified';
   const directory = src.startsWith('/media/community/') ? communityMediaDir : path.join(root, 'public', 'media');
   try {
@@ -326,7 +332,7 @@ async function importBotPlace(req, res, input) {
   audit('bot_place_added', req, { contributionId: id, externalId, category, source: !!sourceUrl });
   return json(res, 201, { ok: true, duplicate: false, importId, item });
 }
-function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, address: override.address ?? item.address, location: Object.hasOwn(override, 'location') ? override.location : item.location, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
+function applyPlaceOverride(item, override) { if (!override) return item; const title = override.displayName || item.displayName || item.name || item.title, photos = override.photos || [], custom = photos.length > 0 || override.photoOrderVersion === 1, cover = photos[override.coverIndex] || photos[0] || null; return { ...item, recordKind: override.recordKind ?? item.recordKind, ...(override.recordKind === 'article' ? { suppressMap: true } : {}), address: override.address ?? item.address, location: Object.hasOwn(override, 'location') ? override.location : item.location, displayName: title, title, name: override.name || item.name, memoryKeyword: override.memoryKeyword || item.memoryKeyword, category: override.category || item.category, detailCategory: override.category || item.detailCategory, tags: override.tags?.length ? override.tags : item.tags, description: override.description || item.description, hint: override.description || item.hint, blocks: override.description ? [{ type: 'paragraph', text: override.description }] : item.blocks, maps: override.mapsUrl ? [override.mapsUrl] : item.maps, cover: custom ? cover : item.cover, images: custom ? photos.filter(src => src !== cover).map(src => ({ src, caption: '社区维护照片' })) : item.images, ...(custom ? { photoOrder: photos } : {}), contact: { ...(item.contact || {}), phone: override.phone === undefined ? item.contact?.phone ?? null : override.phone || null, website: override.website === undefined ? item.contact?.website ?? null : override.website || null, openingHours: override.openingHours ?? item.contact?.openingHours ?? [] }, maintainedBy: override.updatedByName || override.updatedBy, maintainedAt: override.updatedAt } }
 function saveContributionPhotos(entries, id) {
   return entries.map((photo, index) => {
     if (photo.url) return photo.url;
@@ -568,7 +574,9 @@ const server = http.createServer(async (req, res) => { try {
     if (!requireAuth(req, res, true)) return;
     const snapshots = readJson(path.join(root, 'data', 'google-maps-cache.json'), { items: {} }).items || {};
     const items = allPlaces(), confirmations = readJson(reviewPath, {});
-    return json(res, 200, { total: items.length, pending: placeReviewQueue(items, snapshots, confirmations, reviewPhotoStatus) });
+    const evidence = readJson(verifiedPhotosPath, {}), now = Date.now();
+    return json(res, 200, { total: items.length, pending: placeReviewQueue(items, snapshots, confirmations,
+      (src, itemId) => reviewPhotoStatus(src, itemId, evidence, now)) });
   }
   const placeReviewMatch = u.pathname.match(/^\/api\/admin\/place-review\/([^/]+)\/confirm$/);
   if (req.method === 'POST' && placeReviewMatch) {

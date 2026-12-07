@@ -1,7 +1,7 @@
 import { recentPlaces } from './recent-places.js?v=39';
-import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=48';
-import { matchesPlaceQuery } from './place-search.js?v=48';
-import { recommendationBatch } from './home-recommendations.js?v=48';
+import { googlePhotoSource, isGoogleMapsPage } from './google-photo.js?v=49';
+import { matchesPlaceQuery } from './place-search.js?v=49';
+import { recommendationBatch } from './home-recommendations.js?v=49';
 
 let watchingPlaces = false;
 let refreshingPlaces = false;
@@ -832,7 +832,7 @@ Object.assign(messages.zh, { coFounder: '联合创始人', codeCoFounderHint: '�
 Object.assign(messages.en, { coFounder: 'Co-founder', codeCoFounderHint: 'Create, view, and copy invitation codes' });
 Object.assign(messages.ja, { coFounder: '共同創設者', codeCoFounderHint: '招待コードの作成・表示・コピー' });
 Object.assign(messages.th, { coFounder: 'ผู้ร่วมก่อตั้ง', codeCoFounderHint: 'สร้าง ดู และคัดลอกรหัสเชิญ' });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=48');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=49');
 applyTheme(theme);
 applyLanguage();
 boot();
