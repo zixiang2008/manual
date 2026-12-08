@@ -1,5 +1,5 @@
-const CACHE = 'cm-life-v51';
-const ASSETS = ['/', '/styles.css?v=51', '/app.js?v=51', '/place-search.js?v=51', '/google-photo.js?v=51', '/recent-places.js?v=39', '/home-recommendations.js?v=51', '/vector-map.js?v=33', '/flat-map-config.js?v=33', '/guide-config.js?v=33', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'cm-life-v52';
+const ASSETS = ['/', '/styles.css?v=52', '/app.js?v=52', '/place-search.js?v=52', '/google-photo.js?v=52', '/recent-places.js?v=39', '/home-recommendations.js?v=52', '/vector-map.js?v=33', '/flat-map-config.js?v=33', '/guide-config.js?v=33', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys =>
   Promise.all(keys.filter(key => key.startsWith('cm-life-') && key !== CACHE).map(key => caches.delete(key)))

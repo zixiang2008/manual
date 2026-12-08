@@ -88,6 +88,12 @@ function allPlaces() {
   return [...community, ...guide.items, ...(mapSplits.items || [])].filter(item => !Object.hasOwn(removed, item.id)).map(item => {
     const split = mapSplits.records?.[item.id];
     const place = applyMapSplit(simplifyPlaceContent(applyPlaceOverride(item, overrides[item.id])), split);
+    if (overrides[item.id]?.description && (item.description || item.blocks?.length)) {
+      const source = applyMapSplit(simplifyPlaceContent(item), split);
+      if (source.description !== place.description || JSON.stringify(source.blocks) !== JSON.stringify(place.blocks)) {
+        place.sourceNotes = { description: source.description, blocks: source.blocks };
+      }
+    }
     if (place.relatedPlaceIds) place.relatedPlaceIds = place.relatedPlaceIds.filter(id => !Object.hasOwn(removed, id));
     const sourceName = place.name && place.name !== '未命名地点' ? place.name : '';
     const candidate = (overrides[item.id]?.displayName && place.displayName) || sourceName || placeNameFromMapsUrl(place.maps?.[0]) || item.title || '';
@@ -402,7 +408,7 @@ const server = http.createServer(async (req, res) => { try {
     const data = readJson(path.join(root, 'data', 'places.json'), { source: {}, categories: [], items: [] });
     data.items = allPlaces();
     data.categories = Object.values(CATEGORIES);
-    if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], mapCandidates: [], links: [], restricted: true }));
+    if (s.account.status === 'restricted') data.items = data.items.map(item => ({ ...item, maps: [], mapCandidates: [], links: [], sourceNotes: undefined, restricted: true }));
     const payload = JSON.stringify(data);
     const etag = '"' + createHash('sha256').update(payload).digest('base64url') + '"';
     const headers = { etag, 'cache-control': 'private, no-store', 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff' };
